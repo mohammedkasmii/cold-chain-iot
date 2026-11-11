@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Django
+server/db.sqlite3
+server/.env
+
+# Firmware secrets
+firmware/**/secrets.h
+
+# Editors / OS
+.idea/
+.vscode/
+Thumbs.db
+
+# Professor handouts (contain lab Wi-Fi credentials)
+resources/
+
+# Browser test screenshots
+.playwright-mcp/
