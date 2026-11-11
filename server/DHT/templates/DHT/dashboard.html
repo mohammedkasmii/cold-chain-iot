@@ -1,0 +1,177 @@
+{% load static %}<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chaîne du froid</title>
+  <meta name="description" content="Suivi en direct de la température et de l'humidité mesurées par l'ESP8266.">
+  <meta name="theme-color" content="#eef3f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#08131d" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="{% url 'manifest' %}">
+  <link rel="icon" href="{% static 'DHT/icons/icon.svg' %}" type="image/svg+xml">
+  <!-- iPhone: "Add to Home Screen" opens full screen, like an app (works over plain HTTP). -->
+  <link rel="apple-touch-icon" sizes="180x180" href="{% static 'DHT/icons/icon-180.png' %}">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Chaîne du froid">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&display=swap">
+  <link rel="stylesheet" href="{% static 'DHT/dashboard.css' %}">
+  <script>
+    // Apply the saved theme before first paint to avoid a flash.
+    try {
+      const theme = localStorage.getItem("coldchain-theme");
+      if (theme) document.documentElement.dataset.theme = theme;
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2v20M4.2 6.5l15.6 11M4.2 17.5l15.6-11M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5" />
+      </svg>
+      <span>Chaîne du froid</span>
+    </div>
+    <div class="sensor" id="sensor" data-state="unknown">
+      <span class="sensor-dot" aria-hidden="true"></span>
+      <span class="sensor-text">
+        <strong id="sensor-label">Connexion au serveur…</strong>
+        <span id="sensor-age"></span>
+      </span>
+    </div>
+    <button class="icon-button" id="theme-toggle" type="button" aria-label="Passer en thème sombre">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" /></svg>
+    </button>
+  </header>
+
+  <p class="banner" id="banner" role="alert" hidden></p>
+
+  <main>
+    <section class="hero" data-state="empty" id="hero" aria-labelledby="status-title">
+      <figure class="thermo" aria-hidden="true">
+        <svg viewBox="0 0 96 320">
+          <defs>
+            <clipPath id="tube-clip">
+              <rect x="30" y="16" width="20" height="262" rx="10" />
+              <circle cx="40" cy="282" r="24" />
+            </clipPath>
+          </defs>
+          <g class="thermo-scale" id="thermo-scale"></g>
+          <rect class="thermo-glass" x="30" y="16" width="20" height="262" rx="10" />
+          <circle class="thermo-glass" cx="40" cy="282" r="24" />
+          <g clip-path="url(#tube-clip)">
+            <rect class="thermo-fill" id="thermo-fill" x="0" y="282" width="96" height="40" />
+            <circle class="thermo-bulb" cx="40" cy="282" r="24" />
+          </g>
+          <g class="thermo-threshold" id="thermo-threshold">
+            <line x1="22" x2="58" />
+            <text x="62" dy="4">seuil</text>
+          </g>
+        </svg>
+      </figure>
+
+      <div class="status">
+        <p class="chip" id="status-chip">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use id="status-icon" href="#icon-wait" /></svg>
+          <span id="status-chip-text">En attente</span>
+        </p>
+        <h1 id="status-title">Chargement des mesures…</h1>
+        <p class="status-detail" id="status-detail"></p>
+
+        <dl class="readings">
+          <div>
+            <dt>Température</dt>
+            <dd><span id="reading-temp">–</span><small>°C</small></dd>
+          </div>
+          <div>
+            <dt>Humidité</dt>
+            <dd><span id="reading-hum">–</span><small>%</small></dd>
+          </div>
+          <div>
+            <dt>Seuil d'alerte</dt>
+            <dd><span id="reading-threshold">–</span><small>°C</small></dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="history" aria-labelledby="history-title">
+      <div class="toolbar">
+        <h2 id="history-title">Historique</h2>
+        <div class="periods" role="radiogroup" aria-label="Période affichée" id="periods">
+          <button type="button" role="radio" data-period="1h" aria-checked="false">1 heure</button>
+          <button type="button" role="radio" data-period="24h" aria-checked="true">24 heures</button>
+          <button type="button" role="radio" data-period="7d" aria-checked="false">7 jours</button>
+        </div>
+        <a class="button" id="export-link" href="{% url 'export-csv' %}?period=24h">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14" /></svg>
+          Exporter en CSV
+        </a>
+      </div>
+
+      <dl class="period-stats" id="period-stats">
+        <div><dt>Température min</dt><dd data-stat="temperature_min" data-unit="°C">–</dd></div>
+        <div><dt>Moyenne</dt><dd data-stat="temperature_avg" data-unit="°C">–</dd></div>
+        <div><dt>Max</dt><dd data-stat="temperature_max" data-unit="°C">–</dd></div>
+        <div><dt>Humidité min</dt><dd data-stat="humidity_min" data-unit="%">–</dd></div>
+        <div><dt>Moyenne</dt><dd data-stat="humidity_avg" data-unit="%">–</dd></div>
+        <div><dt>Max</dt><dd data-stat="humidity_max" data-unit="%">–</dd></div>
+        <div><dt>Mesures</dt><dd data-stat="count">–</dd></div>
+      </dl>
+
+      <div class="chart-block">
+        <h3><span class="swatch swatch-temp" aria-hidden="true"></span>Température (°C)</h3>
+        <div class="chart-frame">
+          <canvas id="chart-temp" role="img" aria-label="Courbe de température sur la période"></canvas>
+          <p class="chart-empty" hidden>Aucune mesure sur cette période.</p>
+        </div>
+      </div>
+      <div class="chart-block">
+        <h3><span class="swatch swatch-hum" aria-hidden="true"></span>Humidité (%)</h3>
+        <div class="chart-frame">
+          <canvas id="chart-hum" role="img" aria-label="Courbe d'humidité sur la période"></canvas>
+          <p class="chart-empty" hidden>Aucune mesure sur cette période.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="lower">
+      <section class="episodes" aria-labelledby="episodes-title">
+        <h2 id="episodes-title">Dépassements du seuil</h2>
+        <ol id="episodes"></ol>
+        <p class="empty" id="episodes-empty">Aucun dépassement sur cette période.</p>
+      </section>
+
+      <section class="recent" aria-labelledby="recent-title">
+        <h2 id="recent-title">Dernières mesures</h2>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr><th scope="col">Heure</th><th scope="col">Température</th><th scope="col">Humidité</th></tr>
+            </thead>
+            <tbody id="recent-rows"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="recent-empty" hidden>Branchez l'ESP8266 : les mesures apparaîtront ici toutes les 10 secondes.</p>
+      </section>
+    </div>
+  </main>
+
+  <!-- Status icons: a status colour is always paired with an icon and a label. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="icon-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></symbol>
+    <symbol id="icon-warning" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4L12 4Zm0 6v4.5m0 2.5v.5" /></symbol>
+    <symbol id="icon-alert" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 5v5m0 3v.5" /></symbol>
+    <symbol id="icon-offline" viewBox="0 0 24 24"><path d="M3 9a13 13 0 0 1 18 0M6.5 12.5a8 8 0 0 1 11 0M10 16a3 3 0 0 1 4 0M4 4l16 16" /></symbol>
+    <symbol id="icon-wait" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4.5V12l3 2" /></symbol>
+  </svg>
+
+  <script id="config" type="application/json">{"dataUrl": "{% url 'dashboard-data' %}", "exportUrl": "{% url 'export-csv' %}", "swUrl": "{% url 'service-worker' %}"}</script>
+  <script src="{% static 'DHT/vendor/chart.umd.min.js' %}"></script>
+  <script src="{% static 'DHT/vendor/chartjs-adapter-date-fns.bundle.min.js' %}"></script>
+  <script src="{% static 'DHT/dashboard.js' %}"></script>
+</body>
+</html>
