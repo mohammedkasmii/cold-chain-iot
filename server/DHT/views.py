@@ -1,3 +1,4 @@
+from django.contrib.admin.views.decorators import staff_member_required
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
@@ -10,6 +11,8 @@ def dashboard(request):
     return render(request, "DHT/dashboard.html", {"nav": "dashboard"})
 
 
+# The list reveals every batch code, so it is staff-only; a batch page stays reachable by its QR code.
+@staff_member_required
 def batch_list(request):
     batches = [(batch, batch_report(batch)) for batch in Batch.objects.all()]
     return render(request, "DHT/batch_list.html", {"nav": "batches", "batches": batches})

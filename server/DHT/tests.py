@@ -2,6 +2,7 @@ import json
 from datetime import timedelta
 from unittest.mock import patch
 
+from django.contrib.auth.models import User
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -361,7 +362,10 @@ class BatchTests(TestCase):
 
     def test_pages_and_qr(self):
         batch = self.make_batch()
+        self.assertEqual(self.client.get(reverse("batch-list")).status_code, 302)  # login required
+        self.client.force_login(User.objects.create_user("staff", is_staff=True))
         self.assertContains(self.client.get(reverse("batch-list")), "Vaccins lot A")
+        self.client.logout()
         self.assertContains(self.client.get(batch.get_absolute_url()), "Plage autorisée")
         qr = self.client.get(reverse("batch-qr", args=[batch.code]))
         self.assertEqual(qr["Content-Type"], "image/svg+xml")
