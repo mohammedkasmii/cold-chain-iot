@@ -10,7 +10,6 @@ const SHELL = [
   "{% static 'DHT/icons/icon.svg' %}",
   "{% static 'DHT/icons/icon-180.png' %}",
 ];
-const LIVE = ["{% url 'dashboard-data' %}", "{% url 'export-csv' %}", "{% url 'dht-list' %}", "{% url 'dht-create' %}"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -26,8 +25,8 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.origin !== location.origin) return;
-  if (LIVE.some((path) => url.pathname.startsWith(path))) return;
+  // Only the fixed shell is ever cached (allowlist): never data, CSV exports or /admin/ pages.
+  if (event.request.method !== "GET" || url.origin !== location.origin || !SHELL.includes(url.pathname)) return;
 
   // Network first so a new version shows up immediately; cache as offline fallback.
   event.respondWith(
