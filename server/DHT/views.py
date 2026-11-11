@@ -1,9 +1,39 @@
-from django.shortcuts import render
+from django.http import HttpResponse
+from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
+
+from .batches import batch_public_url, batch_report, qr_svg
+from .models import Batch
 
 
 def dashboard(request):
-    return render(request, "DHT/dashboard.html")
+    return render(request, "DHT/dashboard.html", {"nav": "dashboard"})
+
+
+def batch_list(request):
+    batches = [(batch, batch_report(batch)) for batch in Batch.objects.all()]
+    return render(request, "DHT/batch_list.html", {"nav": "batches", "batches": batches})
+
+
+def batch_detail(request, code):
+    batch = get_object_or_404(Batch, code=code)
+    report = batch_report(batch)
+    return render(request, "DHT/batch_detail.html", {
+        "nav": "batches",
+        "batch": batch,
+        "report": report,
+        "chart": {
+            "series": report["series"],
+            "min": batch.min_temperature,
+            "max": batch.max_temperature,
+        },
+        "public_url": batch_public_url(request, batch),
+    })
+
+
+def batch_qr(request, code):
+    batch = get_object_or_404(Batch, code=code)
+    return HttpResponse(qr_svg(batch_public_url(request, batch)), content_type="image/svg+xml")
 
 
 @never_cache

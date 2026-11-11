@@ -1,0 +1,43 @@
+{% extends "DHT/base.html" %}
+
+{% block title %}Lots suivis · Chaîne du froid{% endblock %}
+
+{% block content %}
+<main class="page">
+  <div class="page-head">
+    <div>
+      <h1>Lots suivis</h1>
+      <p class="page-lead">Chaque lot a sa plage de température et un QR code à coller sur le colis. En le scannant, on voit son historique et son verdict.</p>
+    </div>
+    <a class="button button-primary" href="{% url 'admin:DHT_batch_add' %}">Nouveau lot</a>
+  </div>
+
+  {% if batches %}
+    <ul class="batch-list">
+      {% for batch, report in batches %}
+        <li class="batch-row" data-state="{{ report.state }}">
+          <a href="{{ batch.get_absolute_url }}">
+            <span class="batch-name">{{ batch.name }}</span>
+            <span class="batch-meta">
+              {% if batch.product %}{{ batch.product }}, {% endif %}{{ batch.min_temperature|floatformat:1 }} à {{ batch.max_temperature|floatformat:1 }}&nbsp;°C,
+              {% if batch.is_ongoing %}suivi depuis le {{ batch.start|date:"d/m H:i" }}{% else %}du {{ batch.start|date:"d/m H:i" }} au {{ batch.end|date:"d/m H:i" }}{% endif %}
+            </span>
+            <span class="chip batch-chip">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <use href="#{% if report.state == 'ok' %}icon-ok{% elif report.state == 'alert' %}icon-alert{% else %}icon-wait{% endif %}" />
+              </svg>
+              {{ report.verdict_label }}
+            </span>
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <div class="empty-state">
+      <h2>Aucun lot pour l'instant</h2>
+      <p>Créez un lot avec un nom et une plage de température (par exemple 2 à 8&nbsp;°C pour des vaccins), puis imprimez son QR code.</p>
+      <a class="button button-primary" href="{% url 'admin:DHT_batch_add' %}">Créer le premier lot</a>
+    </div>
+  {% endif %}
+</main>
+{% endblock %}

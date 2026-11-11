@@ -1,0 +1,101 @@
+{% extends "DHT/base.html" %}
+{% load static %}
+
+{% block title %}{{ batch.name }} · Chaîne du froid{% endblock %}
+{% block description %}Traçabilité du lot {{ batch.name }} : {{ report.verdict_label }}.{% endblock %}
+
+{% block content %}
+<main class="page">
+  <a class="back-link" href="{% url 'batch-list' %}">Tous les lots</a>
+
+  <section class="hero batch-hero" data-state="{{ report.state }}" aria-labelledby="batch-title">
+    <div class="status">
+      <p class="chip">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <use href="#{% if report.state == 'ok' %}icon-ok{% elif report.state == 'alert' %}icon-alert{% else %}icon-wait{% endif %}" />
+        </svg>
+        <span>{{ report.verdict_label }}</span>
+      </p>
+      <h1 id="batch-title">{{ batch.name }}</h1>
+      <p class="status-detail">
+        {% if batch.product %}{{ batch.product }}. {% endif %}Plage autorisée : {{ batch.min_temperature|floatformat:1 }} à {{ batch.max_temperature|floatformat:1 }}&nbsp;°C.
+        {% if batch.is_ongoing %}Suivi depuis le {{ batch.start|date:"d/m/Y à H:i" }}, en cours.{% else %}Suivi du {{ batch.start|date:"d/m/Y H:i" }} au {{ batch.end|date:"d/m/Y H:i" }}.{% endif %}
+      </p>
+
+      <dl class="readings readings-compact">
+        <div><dt>Hors plage</dt><dd>{{ report.out_label }}<small>{{ report.out_percent|floatformat:1 }} %</small></dd></div>
+        <div><dt>Min</dt><dd>{% if report.min is not None %}{{ report.min|floatformat:1 }}<small>°C</small>{% else %}–{% endif %}</dd></div>
+        <div><dt>Max</dt><dd>{% if report.max is not None %}{{ report.max|floatformat:1 }}<small>°C</small>{% else %}–{% endif %}</dd></div>
+        <div><dt><abbr title="Température cinétique moyenne : l'effet cumulé de la chaleur sur le produit">MKT</abbr></dt><dd>{% if report.mkt is not None %}{{ report.mkt|floatformat:1 }}<small>°C</small>{% else %}–{% endif %}</dd></div>
+        <div><dt>Mesures</dt><dd>{{ report.count }}</dd></div>
+      </dl>
+    </div>
+
+    <figure class="qr-card">
+      <img src="{% url 'batch-qr' batch.code %}" width="168" height="168" alt="QR code menant à cette page">
+      <figcaption>Scannez pour ouvrir cette page</figcaption>
+      <button class="button" type="button" onclick="window.print()">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 17H4v-7h16v7h-3M7 14h10v7H7z" /></svg>
+        Imprimer l'étiquette
+      </button>
+    </figure>
+  </section>
+
+  {% if "127.0.0.1" in public_url or "localhost" in public_url %}
+    <p class="banner banner-inline">Ce QR code pointe vers <code>{{ public_url }}</code>, qu'un téléphone ne peut pas ouvrir. Ajoutez <code>PUBLIC_BASE_URL=http://IP_DU_PC:8000</code> dans <code>server/.env</code> puis redémarrez le serveur.</p>
+  {% endif %}
+
+  <section class="history" aria-labelledby="batch-chart-title">
+    <div class="chart-block">
+      <h3 id="batch-chart-title"><span class="swatch swatch-temp" aria-hidden="true"></span>Température du lot (°C), plage autorisée en vert</h3>
+      <div class="chart-frame chart-frame-tall">
+        <canvas id="chart-batch" role="img" aria-label="Courbe de température du lot avec sa plage autorisée"></canvas>
+        <p class="chart-empty" {% if report.count %}hidden{% endif %}>Aucune mesure depuis le début du suivi.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="lower lower-single" aria-labelledby="excursions-title">
+    <div>
+      <h2 id="excursions-title">Sorties de plage</h2>
+      {% if report.excursions %}
+        <ol id="episodes">
+          {% for e in report.excursions %}
+            <li>
+              <svg class="episode-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-alert" /></svg>
+              <span class="episode-when">
+                {% if e.ongoing %}Depuis le {{ e.start_dt|date:"d/m H:i" }}<span class="episode-live">En cours</span>
+                {% else %}Le {{ e.start_dt|date:"d/m" }} de {{ e.start_dt|date:"H:i" }} à {{ e.end_dt|date:"H:i" }}{% endif %}
+              </span>
+              <span class="episode-meta">{{ e.side|capfirst }} de la plage, extrême {{ e.extreme|floatformat:1 }}&nbsp;°C, {{ e.count }} mesure{{ e.count|pluralize }}</span>
+            </li>
+          {% endfor %}
+        </ol>
+      {% else %}
+        <p class="empty">{% if report.count %}Aucune sortie de plage : la température est restée entre {{ batch.min_temperature|floatformat:1 }} et {{ batch.max_temperature|floatformat:1 }}&nbsp;°C.{% else %}Les sorties de plage apparaîtront ici dès les premières mesures.{% endif %}</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- Printed label: only this block is visible on paper. -->
+  <div class="print-label" aria-hidden="true">
+    <img src="{% url 'batch-qr' batch.code %}" alt="">
+    <div>
+      <strong>{{ batch.name }}</strong>
+      {% if batch.product %}<span>{{ batch.product }}</span>{% endif %}
+      <span>Conserver entre {{ batch.min_temperature|floatformat:1 }} et {{ batch.max_temperature|floatformat:1 }}&nbsp;°C</span>
+      <span>Traçabilité : scannez le QR code</span>
+    </div>
+  </div>
+</main>
+
+{{ chart|json_script:"batch-chart" }}
+<script id="batch-config" type="application/json">{"ongoing": {{ batch.is_ongoing|yesno:"true,false" }}}</script>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'DHT/vendor/chart.umd.min.js' %}"></script>
+<script src="{% static 'DHT/vendor/chartjs-adapter-date-fns.bundle.min.js' %}"></script>
+<script src="{% static 'DHT/charts.js' %}"></script>
+<script src="{% static 'DHT/batch.js' %}"></script>
+{% endblock %}

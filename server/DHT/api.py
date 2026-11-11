@@ -2,33 +2,54 @@ import csv
 
 from django.http import HttpResponse
 from django.utils import timezone
-from rest_framework import generics
+from rest_framework import generics, status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .alerts import notify_if_too_hot
+from .alerts import notify_if_rising, notify_if_too_hot
 from .dashboard import dashboard_payload, measures_since, parse_period
-from .models import Dht11
+from .models import AlertSettings, Dht11
+from .permissions import HasDeviceKey
 from .serializers import DHT11serialize
+
+
+LIST_MAX_LIMIT = 1000
 
 
 @api_view(["GET"])
 def Dlist(request):
-    """GET /list/ — every stored measure, newest first."""
+    """GET /list/ — every stored measure, newest first. Optional ?limit=N (max 1000)."""
     all_data = Dht11.objects.all()
+    limit = request.query_params.get("limit")
+    if limit is not None:
+        try:
+            all_data = all_data[: max(1, min(int(limit), LIST_MAX_LIMIT))]
+        except ValueError:
+            return Response({"detail": "limit doit être un entier."}, status=status.HTTP_400_BAD_REQUEST)
     data = DHT11serialize(all_data, many=True).data
     return Response({"data": data})
 
 
 class Dhtviews(generics.CreateAPIView):
-    """POST /post/ — store one measure sent by the ESP8266 (returns 201)."""
+    """POST /post/ — store one measure sent by the ESP8266 (returns 201).
+
+    The response adds "alert": true/false so the board can blink its LED.
+    """
 
     queryset = Dht11.objects.all()
     serializer_class = DHT11serialize
+    permission_classes = [HasDeviceKey]
 
     def perform_create(self, serializer):
         measure = serializer.save()
+        self.alert_active = measure.temperature > AlertSettings.load().threshold
         notify_if_too_hot(measure)
+        notify_if_rising(measure)
+
+    def create(self, request, *args, **kwargs):
+        response = super().create(request, *args, **kwargs)
+        response.data["alert"] = self.alert_active
+        return response
 
 
 @api_view(["GET"])

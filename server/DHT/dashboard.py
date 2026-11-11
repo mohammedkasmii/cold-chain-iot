@@ -6,13 +6,15 @@ from django.conf import settings
 from django.db.models import Avg, Count, Max, Min
 from django.utils import timezone
 
-from .models import Dht11
+from .metrics import dew_point, episodes, mean_kinetic_temperature, predict_crossing
+from .models import AlertSettings, Dht11
 
 PERIODS = {"1h": timedelta(hours=1), "24h": timedelta(hours=24), "7d": timedelta(days=7)}
 DEFAULT_PERIOD = "24h"
 MAX_POINTS = 240  # enough for a smooth chart, small enough to refresh every 10 s
 RECENT_MEASURES = 12
 MAX_EPISODES = 10
+PREDICTION_WINDOW = timedelta(minutes=15)
 
 
 def parse_period(value):
@@ -44,39 +46,28 @@ def downsample(rows, period):
 
 
 def alert_episodes(rows, threshold):
-    """Group consecutive readings above the threshold into episodes, newest first."""
-    episodes = []
-    current = None
-    for date, temperature, _ in rows:
-        if temperature > threshold:
-            if current is None:
-                current = {"start": date, "end": date, "peak": temperature, "count": 0}
-            current["end"] = date
-            current["peak"] = max(current["peak"], temperature)
-            current["count"] += 1
-        elif current is not None:
-            episodes.append(current)
-            current = None
-    ongoing = current is not None
-    if ongoing:
-        episodes.append(current)
+    """Readings above the threshold grouped into episodes (newest first), with their peak."""
+    found = episodes(rows, lambda t: t > threshold, limit=MAX_EPISODES)
+    for episode in found:
+        episode["peak"] = episode["max"]
+    return found
 
-    result = [
-        {
-            "start": e["start"].isoformat(),
-            "end": e["end"].isoformat(),
-            "peak": e["peak"],
-            "count": e["count"],
-            "ongoing": ongoing and i == len(episodes) - 1,
-        }
-        for i, e in enumerate(episodes)
-    ]
-    return list(reversed(result))[:MAX_EPISODES]
+
+def latest_prediction(latest, threshold):
+    if latest is None:
+        return None
+    points = list(
+        Dht11.objects.filter(date__gte=latest.date - PREDICTION_WINDOW)
+        .order_by("date")
+        .values_list("date", "temperature")
+    )
+    return predict_crossing(points, threshold)
 
 
 def dashboard_payload(period):
     period = parse_period(period)
-    threshold = settings.ALERT_TEMPERATURE_THRESHOLD
+    config = AlertSettings.load()
+    threshold = config.threshold
     queryset = measures_since(period)
     rows = list(queryset.order_by("date").values_list("date", "temperature", "humidity"))
 
@@ -92,6 +83,7 @@ def dashboard_payload(period):
     for key in ("temperature_avg", "humidity_avg"):
         if stats[key] is not None:
             stats[key] = round(stats[key], 1)
+    stats["temperature_mkt"] = mean_kinetic_temperature([t for _, t, _ in rows])
 
     latest = Dht11.objects.order_by("-date").first()
     now = timezone.now()
@@ -102,18 +94,22 @@ def dashboard_payload(period):
         "server_time": now.isoformat(),
         "threshold": threshold,
         "warning_margin": settings.ALERT_WARNING_MARGIN,
+        "prediction_minutes": settings.ALERT_PREDICTION_MINUTES,
         "offline_after": settings.SENSOR_OFFLINE_AFTER_SECONDS,
+        "silenced_until": config.silenced_until.isoformat() if config.is_silenced else None,
         "latest": (
             {
                 "id": latest.id,
                 "temperature": latest.temperature,
                 "humidity": latest.humidity,
+                "dew_point": dew_point(latest.temperature, latest.humidity),
                 "date": latest.date.isoformat(),
                 "age_seconds": round(age),
             }
             if latest
             else None
         ),
+        "prediction": latest_prediction(latest, threshold),
         "sensor_online": age is not None and age <= settings.SENSOR_OFFLINE_AFTER_SECONDS,
         "stats": stats,
         "series": downsample(rows, period),

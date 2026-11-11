@@ -3,14 +3,19 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from django.core.cache import cache
-from django.test import override_settings
+from django.core.exceptions import ValidationError
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from . import telegram_commands
+from .batches import batch_report
+from .chart_image import render_chart_png
 from .dashboard import MAX_POINTS
-from .models import Dht11
+from .metrics import dew_point, episodes, mean_kinetic_temperature, predict_crossing, time_out_of_range_seconds
+from .models import AlertSettings, Batch, Dht11
 
 
 class DhtApiTests(APITestCase):
@@ -191,3 +196,184 @@ class DashboardTests(APITestCase):
         self.assertEqual(sw["Content-Type"], "application/javascript")
         manifest = self.client.get(reverse("manifest"))
         self.assertEqual(json.loads(manifest.content)["display"], "standalone")
+
+
+class MetricsTests(SimpleTestCase):
+    def test_dew_point_matches_reference(self):
+        self.assertAlmostEqual(dew_point(25, 50), 13.9, delta=0.1)  # Magnus reference value
+        self.assertIsNone(dew_point(20, 0))
+
+    def test_mkt_of_constant_series_is_that_temperature(self):
+        self.assertEqual(mean_kinetic_temperature([5, 5, 5]), 5.0)
+
+    def test_mkt_weights_heat_spikes_above_average(self):
+        self.assertGreater(mean_kinetic_temperature([2, 2, 2, 20]), 6.5)  # arithmetic mean 6.5
+
+    def test_prediction_eta_for_rising_trend(self):
+        start = timezone.now()
+        points = [(start + timedelta(minutes=m), 20 + 0.1 * m) for m in range(10)]  # +6 °C/h
+        prediction = predict_crossing(points, threshold=25)
+        self.assertEqual(prediction["slope_per_hour"], 6.0)
+        self.assertEqual(prediction["eta_minutes"], 41)  # (25 - 20.9) / 0.1
+
+    def test_no_eta_when_stable_or_not_enough_data(self):
+        start = timezone.now()
+        stable = [(start + timedelta(minutes=m), 20.0) for m in range(10)]
+        self.assertIsNone(predict_crossing(stable, 25)["eta_minutes"])
+        self.assertIsNone(predict_crossing(stable[:3], 25))
+
+    def test_episodes_and_time_out_of_range(self):
+        start = timezone.now()
+        rows = [(start + timedelta(seconds=10 * i), t) for i, t in enumerate([5, 9, 10, 5, 1, 5])]
+        found = episodes(rows, lambda t: t < 2 or t > 8)
+        self.assertEqual([e["count"] for e in found], [1, 2])  # newest first
+        self.assertEqual(time_out_of_range_seconds(rows, lambda t: t < 2 or t > 8), 30)
+
+
+@override_settings(ALERTS_ASYNC=False, ALERT_TEMPERATURE_THRESHOLD=25, ALERT_COOLDOWN_SECONDS=0,
+                   ALERT_PREDICTION_MINUTES=15)
+class SmartAlertTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        patcher = patch("DHT.alerts.dispatch")
+        self.dispatch = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def add_rising_history(self):
+        now = timezone.now()
+        for m in range(10, 0, -1):  # 10 min ago -> 1 min ago, +0.3 °C/min
+            measure = Dht11.objects.create(temperature=24 - 0.3 * m, humidity=50)
+            Dht11.objects.filter(pk=measure.pk).update(date=now - timedelta(minutes=m))
+
+    def post(self, temperature):
+        return self.client.post(reverse("dht-create"), {"temperature": temperature, "humidity": 50}, format="json")
+
+    def test_prediction_alert_before_threshold(self):
+        self.add_rising_history()
+        self.post(24)
+        self.dispatch.assert_called_once()
+        self.assertIn("Prevision", self.dispatch.call_args.args[0])
+
+    def test_silence_blocks_alerts(self):
+        config = AlertSettings.load()
+        config.silenced_until = timezone.now() + timedelta(hours=1)
+        config.save()
+        self.post(30)
+        self.dispatch.assert_not_called()
+
+    def test_threshold_change_applies_live(self):
+        config = AlertSettings.load()
+        config.threshold = 35
+        config.save()
+        response = self.post(30)
+        self.dispatch.assert_not_called()
+        self.assertFalse(response.data["alert"])
+
+    def test_post_response_has_alert_flag_for_led(self):
+        self.assertTrue(self.post(30).data["alert"])
+        self.assertFalse(self.post(20).data["alert"])
+
+
+class DeviceKeyAndListTests(APITestCase):
+    def post(self, **headers):
+        return self.client.post(
+            reverse("dht-create"), {"temperature": 20, "humidity": 50}, format="json", headers=headers
+        )
+
+    def test_no_key_configured_keeps_post_open(self):
+        self.assertEqual(self.post().status_code, status.HTTP_201_CREATED)
+
+    @override_settings(DEVICE_API_KEY="s3cret")
+    def test_key_required_when_configured(self):
+        self.assertEqual(self.post().status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.post(**{"X-Device-Key": "wrong"}).status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.post(**{"X-Device-Key": "s3cret"}).status_code, status.HTTP_201_CREATED)
+
+    def test_list_limit(self):
+        for t in range(5):
+            Dht11.objects.create(temperature=t, humidity=50)
+        self.assertEqual(len(self.client.get(reverse("dht-list")).data["data"]), 5)  # default unchanged
+        self.assertEqual(len(self.client.get(reverse("dht-list"), {"limit": 2}).data["data"]), 2)
+        self.assertEqual(self.client.get(reverse("dht-list"), {"limit": "x"}).status_code, 400)
+
+
+@override_settings(ALERT_TEMPERATURE_THRESHOLD=25, ALERT_COOLDOWN_SECONDS=0)
+class TelegramCommandTests(TestCase):
+    def test_temp_without_data(self):
+        self.assertIn("Aucune mesure", telegram_commands.cmd_temp())
+
+    def test_temp_reports_reading_and_state(self):
+        Dht11.objects.create(temperature=27.5, humidity=40)
+        text = telegram_commands.cmd_temp()
+        self.assertIn("27,5 °C", text)
+        self.assertIn("Au-dessus du seuil", text)
+
+    def test_seuil_changes_threshold(self):
+        self.assertIn("28,5", telegram_commands.cmd_seuil("28,5"))
+        self.assertEqual(AlertSettings.load().threshold, 28.5)
+        self.assertIn("invalide", telegram_commands.cmd_seuil("abc"))
+        self.assertIn("entre -40 et 80", telegram_commands.cmd_seuil("500"))
+
+    def test_silence_and_resume(self):
+        telegram_commands.cmd_silence("30m")
+        self.assertTrue(AlertSettings.load().is_silenced)
+        telegram_commands.cmd_silence("off")
+        self.assertFalse(AlertSettings.load().is_silenced)
+        self.assertIn("invalide", telegram_commands.cmd_silence("demain"))
+
+    def test_parse_duration(self):
+        self.assertEqual(telegram_commands.parse_duration("1h30"), timedelta(minutes=90))
+        self.assertEqual(telegram_commands.parse_duration("45"), timedelta(minutes=45))
+        self.assertIsNone(telegram_commands.parse_duration("bientot"))
+
+    def test_lots_and_chart_image(self):
+        self.assertIn("Aucun lot", telegram_commands.cmd_lots())
+        self.assertIsNone(render_chart_png("1h"))
+        Dht11.objects.create(temperature=21, humidity=40)
+        self.assertTrue(render_chart_png("1h").startswith(b"\x89PNG"))
+
+
+class BatchTests(TestCase):
+    def make_batch(self, **kwargs):
+        defaults = {"name": "Vaccins lot A", "min_temperature": 2, "max_temperature": 8,
+                    "start": timezone.now() - timedelta(hours=1)}
+        return Batch.objects.create(**{**defaults, **kwargs})
+
+    def add(self, temperature, minutes_ago):
+        measure = Dht11.objects.create(temperature=temperature, humidity=50)
+        Dht11.objects.filter(pk=measure.pk).update(date=timezone.now() - timedelta(minutes=minutes_ago))
+
+    def test_verdicts(self):
+        batch = self.make_batch()
+        self.assertEqual(batch_report(batch)["verdict"], "waiting")
+        self.add(5, 30)
+        self.assertEqual(batch_report(batch)["verdict"], "ok_ongoing")
+        self.add(12, 20)
+        report = batch_report(batch)
+        self.assertEqual(report["verdict"], "broken")
+        self.assertEqual(report["excursions"][0]["extreme"], 12)
+
+    def test_measures_outside_tracking_window_are_ignored(self):
+        batch = self.make_batch(start=timezone.now() - timedelta(minutes=10))
+        self.add(30, 60)  # before the batch started
+        self.add(4, 5)
+        self.assertEqual(batch_report(batch)["verdict"], "ok_ongoing")
+
+    def test_pages_and_qr(self):
+        batch = self.make_batch()
+        self.assertContains(self.client.get(reverse("batch-list")), "Vaccins lot A")
+        self.assertContains(self.client.get(batch.get_absolute_url()), "Plage autorisée")
+        qr = self.client.get(reverse("batch-qr", args=[batch.code]))
+        self.assertEqual(qr["Content-Type"], "image/svg+xml")
+        self.assertIn(b"<svg", qr.content)
+        self.assertEqual(self.client.get(reverse("batch-detail", args=["nope"])).status_code, 404)
+
+    @override_settings(PUBLIC_BASE_URL="http://192.168.11.115:8000")
+    def test_qr_uses_public_base_url(self):
+        batch = self.make_batch()
+        page = self.client.get(batch.get_absolute_url())
+        self.assertEqual(page.context["public_url"], f"http://192.168.11.115:8000/lot/{batch.code}/")
+
+    def test_invalid_range_rejected(self):
+        with self.assertRaises(ValidationError):
+            Batch(name="x", min_temperature=8, max_temperature=2).full_clean()

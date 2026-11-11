@@ -1,9 +1,11 @@
 {% load static %}// Service worker: caches the dashboard shell so it opens instantly and installs as an app.
 // Measurements are always fetched live (never cached).
-const CACHE = "coldchain-v1";
+const CACHE = "coldchain-v2";
 const SHELL = [
   "{% url 'dashboard' %}",
   "{% static 'DHT/dashboard.css' %}",
+  "{% static 'DHT/theme.js' %}",
+  "{% static 'DHT/charts.js' %}",
   "{% static 'DHT/dashboard.js' %}",
   "{% static 'DHT/vendor/chart.umd.min.js' %}",
   "{% static 'DHT/vendor/chartjs-adapter-date-fns.bundle.min.js' %}",
