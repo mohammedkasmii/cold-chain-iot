@@ -3,15 +3,15 @@
 (() => {
   "use strict";
 
+  const { num1, create: createChart, applyTheme, points } = window.ColdCharts;
   const config = JSON.parse(document.getElementById("config").textContent);
   const REFRESH_MS = { "1h": 10000, "24h": 10000, "7d": 60000 };
+  const SPAN_MS = { "1h": 3600e3, "24h": 86400e3, "7d": 7 * 86400e3 };
   const THERMO = { top: 26, bottom: 258, span: 40, below: 25 }; // scale = threshold-25 … threshold+15
 
   const $ = (id) => document.getElementById(id);
-  const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-
-  const num1 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const int = new Intl.NumberFormat("fr-FR");
+  const signed1 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" });
   const timeFmt = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
   const timeSecFmt = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const dayTimeFmt = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -52,15 +52,24 @@
   }
 
   function isToday(date) {
-    const d = new Date(date);
-    const t = new Date(nowServer());
-    return d.toDateString() === t.toDateString();
+    return new Date(date).toDateString() === new Date(nowServer()).toDateString();
   }
 
   function formatWhen(iso) { return isToday(iso) ? timeFmt.format(new Date(iso)) : dayTimeFmt.format(new Date(iso)); }
 
   function sensorOnline() {
     return Boolean(data && data.latest && ageSeconds(data.latest.date) <= data.offline_after);
+  }
+
+  function forecastMinutes() {
+    const p = data && data.prediction;
+    return p && p.eta_minutes != null ? p.eta_minutes : null;
+  }
+
+  function showNote(id, text) {
+    const note = $(id);
+    note.hidden = !text;
+    if (text) note.querySelector("span").textContent = text;
   }
 
   /* ---------- status hero ---------- */
@@ -78,19 +87,20 @@
     if (!sensorOnline()) return "offline";
     const t = data.latest.temperature;
     if (t > data.threshold) return "alert";
-    if (t > data.threshold - data.warning_margin) return "warning";
+    const eta = forecastMinutes();
+    if (t > data.threshold - data.warning_margin || (eta !== null && eta <= data.prediction_minutes)) return "warning";
     return "ok";
   }
 
   function renderStatus() {
     const state = computeState();
-    const hero = $("hero");
-    hero.dataset.state = state;
+    $("hero").dataset.state = state;
     $("status-icon").setAttribute("href", `#${STATES[state].icon}`);
     $("status-chip-text").textContent = STATES[state].chip;
 
     let title;
     let detail;
+    const eta = forecastMinutes();
     if (state === "empty") {
       title = "Aucune mesure pour l'instant";
       detail = "Branchez l'ESP8266 : les mesures apparaîtront ici toutes les 10 secondes.";
@@ -105,6 +115,9 @@
         title = ongoing ? `Seuil dépassé depuis ${duration(ageSeconds(ongoing.start))}` : "Seuil dépassé";
         detail = `${num1.format(t)} °C pour un seuil de ${seuil}.`;
         if (ongoing && ongoing.peak > t) detail += ` Pic à ${num1.format(ongoing.peak)} °C.`;
+      } else if (eta !== null && eta <= data.prediction_minutes) {
+        title = `Seuil atteint dans ~${eta} min`;
+        detail = `${num1.format(t)} °C et en hausse : le seuil de ${seuil} sera dépassé si rien ne change.`;
       } else if (state === "warning") {
         title = "Proche du seuil";
         detail = `${num1.format(t)} °C, à ${num1.format(data.threshold - t)} °C du seuil de ${seuil}.`;
@@ -116,9 +129,22 @@
     $("status-title").textContent = title;
     $("status-detail").textContent = detail;
 
-    $("reading-temp").textContent = data && data.latest ? num1.format(data.latest.temperature) : "–";
-    $("reading-hum").textContent = data && data.latest ? num1.format(data.latest.humidity) : "–";
+    // A forecast beyond the alert window is still useful context, shown as a quiet note.
+    const farForecast = state !== "alert" && eta !== null && eta > data.prediction_minutes;
+    showNote("status-forecast", farForecast
+      ? `À ce rythme (${signed1.format(data.prediction.slope_per_hour)} °C/h), seuil atteint dans ~${eta} min.`
+      : "");
+    showNote("status-silence", data && data.silenced_until
+      ? `Alertes en pause jusqu'à ${formatWhen(data.silenced_until)} (commande /silence sur Telegram).`
+      : "");
+
+    const latest = data && data.latest;
+    $("reading-temp").textContent = latest ? num1.format(latest.temperature) : "–";
+    $("reading-hum").textContent = latest ? num1.format(latest.humidity) : "–";
+    $("reading-dew").textContent = latest && latest.dew_point != null ? num1.format(latest.dew_point) : "–";
     $("reading-threshold").textContent = data ? num1.format(data.threshold) : "–";
+    const slope = data && data.prediction ? data.prediction.slope_per_hour : null;
+    $("reading-trend").textContent = slope !== null && latest ? `${signed1.format(slope)} °C/h` : "";
     renderThermometer();
   }
 
@@ -151,8 +177,10 @@
         scale.append(line, text);
       }
       const ty = thermoY(data.threshold);
-      $("thermo-threshold").querySelectorAll("line").forEach((l) => { l.setAttribute("y1", ty); l.setAttribute("y2", ty); });
-      $("thermo-threshold").querySelector("text").setAttribute("y", ty);
+      const marker = $("thermo-threshold");
+      marker.querySelector("line").setAttribute("y1", ty);
+      marker.querySelector("line").setAttribute("y2", ty);
+      marker.querySelector("text").setAttribute("y", ty);
       scaleBuiltFor = data.threshold;
     }
     const fill = $("thermo-fill");
@@ -185,157 +213,36 @@
 
   /* ---------- charts ---------- */
 
-  const crosshair = {
-    id: "crosshair",
-    afterDatasetsDraw(chart) {
-      const active = chart.tooltip && chart.tooltip.getActiveElements();
-      if (!active || !active.length) return;
-      const { ctx, chartArea } = chart;
-      const x = active[0].element.x;
-      ctx.save();
-      ctx.strokeStyle = css("--axis");
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(x, chartArea.top);
-      ctx.lineTo(x, chartArea.bottom);
-      ctx.stroke();
-      ctx.restore();
-    },
+  const charts = {
+    temp: createChart($("chart-temp"), { colorVar: "--series-temp", unit: "°C" }),
+    hum: createChart($("chart-hum"), { colorVar: "--series-hum", unit: "%" }),
   };
-
-  const thresholdLine = {
-    id: "thresholdLine",
-    afterDatasetsDraw(chart, args, opts) {
-      if (opts.value == null) return;
-      const { ctx, chartArea, scales } = chart;
-      const y = scales.y.getPixelForValue(opts.value);
-      if (y < chartArea.top || y > chartArea.bottom) return;
-      ctx.save();
-      ctx.strokeStyle = css("--critical");
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath();
-      ctx.moveTo(chartArea.left, y);
-      ctx.lineTo(chartArea.right, y);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = css("--critical-ink");
-      ctx.font = `600 12px ${css("--font")}`;
-      ctx.textAlign = "right";
-      ctx.fillText(`Seuil ${num1.format(opts.value)} °C`, chartArea.right, y - 6);
-      ctx.restore();
-    },
-  };
-
-  // One chart per measure (never a dual-axis chart); $colorVar is the CSS token for its line.
-  const charts = {};
-
-  function createCharts() {
-    charts.temp = new Chart($("chart-temp"), chartConfig("°C"));
-    charts.hum = new Chart($("chart-hum"), chartConfig("%"));
-    charts.temp.$colorVar = "--series-temp";
-    charts.hum.$colorVar = "--series-hum";
-    applyChartTheme();
-  }
-
-  function chartConfig(unit) {
-    return {
-      type: "line",
-      data: { datasets: [{ data: [], parsing: false, borderWidth: 2, pointRadius: 0, pointHoverRadius: 5, pointHoverBorderWidth: 2, tension: 0.25 }] },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: false,
-        interaction: { mode: "index", intersect: false },
-        layout: { padding: { top: 18 } },
-        scales: {
-          x: {
-            type: "time",
-            time: {
-              tooltipFormat: "dd/MM/yyyy HH:mm",
-              displayFormats: { second: "HH:mm:ss", minute: "HH:mm", hour: "HH:mm", day: "dd/MM" },
-            },
-            grid: { display: false },
-            ticks: { maxRotation: 0, autoSkipPadding: 28 },
-          },
-          y: {
-            grace: "8%",
-            border: { display: false },
-            ticks: { maxTicksLimit: 5, callback: (v) => num1.format(v) },
-          },
-        },
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            displayColors: false,
-            padding: 10,
-            borderWidth: 1,
-            callbacks: { label: (ctx) => `${num1.format(ctx.parsed.y)} ${unit}` },
-          },
-          thresholdLine: { value: null },
-        },
-      },
-      plugins: [crosshair, thresholdLine],
-    };
-  }
-
-  function applyChartTheme() {
-    const font = { family: css("--font"), size: 12 };
-    for (const chart of Object.values(charts)) {
-      const color = css(chart.$colorVar);
-      const ds = chart.data.datasets[0];
-      ds.borderColor = color;
-      ds.pointHoverBackgroundColor = color;
-      ds.pointHoverBorderColor = css("--surface");
-      const { x, y } = chart.options.scales;
-      x.ticks.color = y.ticks.color = css("--muted");
-      x.ticks.font = y.ticks.font = font;
-      x.border = { color: css("--axis") };
-      y.grid = { color: css("--hair") };
-      Object.assign(chart.options.plugins.tooltip, {
-        backgroundColor: css("--surface"),
-        borderColor: css("--hair"),
-        titleColor: css("--ink"),
-        bodyColor: css("--ink"),
-        titleFont: { ...font, weight: "500" },
-        bodyFont: { ...font, size: 14, weight: "600" },
-      });
-      chart.update("none");
-    }
-  }
 
   function renderCharts() {
     const series = data.series;
-    const spanMs = { "1h": 3600e3, "24h": 86400e3, "7d": 7 * 86400e3 }[data.period];
+    const spanMs = SPAN_MS[data.period];
     // Break the line where the sensor was off instead of drawing a straight line across the gap.
     const gapMs = Math.max(60e3, 3 * (spanMs / 240));
-    const points = (key) => {
-      const out = [];
-      series.forEach((p, i) => {
-        const x = Date.parse(p.date);
-        if (i > 0 && x - Date.parse(series[i - 1].date) > gapMs) out.push({ x: x - 1, y: null });
-        out.push({ x, y: p[key] });
-      });
-      return out;
-    };
-    charts.temp.data.datasets[0].data = points("temperature");
-    charts.hum.data.datasets[0].data = points("humidity");
+    charts.temp.data.datasets[0].data = points(series, "temperature", gapMs);
+    charts.hum.data.datasets[0].data = points(series, "humidity", gapMs);
 
     // Keep the threshold visible on the temperature chart even when readings are far from it.
     const temps = series.map((p) => p.temperature);
     const y = charts.temp.options.scales.y;
     y.suggestedMin = Math.min(data.threshold, ...temps) - 1;
     y.suggestedMax = Math.max(data.threshold, ...temps) + 1;
-    charts.temp.options.plugins.thresholdLine.value = data.threshold;
+    charts.temp.options.plugins.refLines.lines = [{ value: data.threshold, label: `Seuil ${num1.format(data.threshold)} °C` }];
 
     const now = nowServer();
-    for (const chart of [charts.temp, charts.hum]) {
+    for (const chart of Object.values(charts)) {
       chart.options.scales.x.min = now - spanMs;
       chart.options.scales.x.max = now;
       chart.update("none");
       chart.canvas.parentElement.querySelector(".chart-empty").hidden = series.length > 0;
     }
   }
+
+  document.addEventListener("coldchain:themechange", () => Object.values(charts).forEach(applyTheme));
 
   /* ---------- period stats, episodes, table ---------- */
 
@@ -379,10 +286,9 @@
     for (const m of data.recent) {
       const tr = document.createElement("tr");
       const when = isToday(m.date) ? timeSecFmt.format(new Date(m.date)) : formatWhen(m.date);
-      const over = m.temperature > data.threshold;
       tr.innerHTML = "<td></td><td></td><td></td>";
       tr.cells[0].textContent = when;
-      if (over) {
+      if (m.temperature > data.threshold) {
         tr.cells[1].className = "over";
         tr.cells[1].innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-alert" /></svg>';
         tr.cells[1].title = "Au-dessus du seuil";
@@ -455,29 +361,6 @@
     next.focus();
   });
 
-  const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
-  const MOON = "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z";
-  const SUN = "M12 4V2m0 20v-2m8-8h2M2 12h2m13.7-5.7 1.4-1.4M4.9 19.1l1.4-1.4m0-11.4L4.9 4.9m14.2 14.2-1.4-1.4M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z";
-
-  function effectiveTheme() {
-    return document.documentElement.dataset.theme || (darkQuery.matches ? "dark" : "light");
-  }
-
-  function syncThemeButton() {
-    const dark = effectiveTheme() === "dark";
-    $("theme-toggle").setAttribute("aria-label", dark ? "Passer en thème clair" : "Passer en thème sombre");
-    $("theme-toggle").querySelector("path").setAttribute("d", dark ? SUN : MOON);
-  }
-
-  $("theme-toggle").addEventListener("click", () => {
-    const next = effectiveTheme() === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    savePref("coldchain-theme", next);
-    syncThemeButton();
-    applyChartTheme();
-  });
-  darkQuery.addEventListener("change", () => { syncThemeButton(); applyChartTheme(); });
-
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) clearTimeout(refreshTimer);
     else refresh();
@@ -495,7 +378,5 @@
     navigator.serviceWorker.register(config.swUrl).catch(() => { /* dashboard works without it */ });
   }
 
-  createCharts();
-  syncThemeButton();
   setPeriod(["1h", "24h", "7d"].includes(period) ? period : "24h");
 })();

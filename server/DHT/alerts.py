@@ -1,11 +1,15 @@
 """Temperature alerts: Gmail, Telegram message, ntfy push and Telegram voice call.
 
+Two triggers: the threshold is exceeded, or the trend predicts it will be soon.
+/silence (Telegram) pauses both; threshold and cooldown live in AlertSettings.
+
 Each channel is enabled only when its settings are filled in .env, and each runs
 independently, so a failing channel never prevents the others from sending.
 """
 
 import logging
 import threading
+from datetime import timedelta
 
 import requests
 import telebot
@@ -13,10 +17,15 @@ from django.conf import settings
 from django.core.cache import cache
 from django.core.mail import send_mail
 
+from .metrics import predict_crossing
+from .models import AlertSettings, Dht11
+
 logger = logging.getLogger(__name__)
 
 HTTP_TIMEOUT = 10  # seconds
 COOLDOWN_CACHE_KEY = "dht-alert-cooldown"
+PREDICTION_CACHE_KEY = "dht-prediction-cooldown"
+PREDICTION_WINDOW_MINUTES = 15
 
 
 def send_email(message):
@@ -82,27 +91,54 @@ def dispatch(message):
             logger.exception("Alert via %s failed", name)
 
 
-def cooldown_allows_alert():
-    cooldown = settings.ALERT_COOLDOWN_SECONDS
+def cooldown_allows(key, cooldown):
     if cooldown <= 0:
         return True
     # cache.add only succeeds when the key is absent, i.e. the cooldown has expired.
-    return cache.add(COOLDOWN_CACHE_KEY, True, timeout=cooldown)
+    return cache.add(key, True, timeout=cooldown)
 
 
-def notify_if_too_hot(measure):
-    """Send an alert when the measure exceeds the threshold. Returns True if one was sent."""
-    if measure.temperature <= settings.ALERT_TEMPERATURE_THRESHOLD:
-        return False
-    if not cooldown_allows_alert():
-        return False
-
-    message = (
-        f"Alerte ! Temperature = {measure.temperature} °C "
-        f"(seuil {settings.ALERT_TEMPERATURE_THRESHOLD} °C), humidite = {measure.humidity} %"
-    )
+def send(message):
     if settings.ALERTS_ASYNC:
         threading.Thread(target=dispatch, args=(message,), daemon=True).start()
     else:
         dispatch(message)
+
+
+def notify_if_too_hot(measure):
+    """Send an alert when the measure exceeds the threshold. Returns True if one was sent."""
+    config = AlertSettings.load()
+    if measure.temperature <= config.threshold or config.is_silenced:
+        return False
+    if not cooldown_allows(COOLDOWN_CACHE_KEY, config.cooldown_seconds):
+        return False
+    send(
+        f"Alerte ! Temperature = {measure.temperature} °C "
+        f"(seuil {config.threshold} °C), humidite = {measure.humidity} %"
+    )
+    return True
+
+
+def notify_if_rising(measure):
+    """Early warning when the recent trend reaches the threshold soon. Returns True if sent."""
+    minutes = settings.ALERT_PREDICTION_MINUTES
+    config = AlertSettings.load()
+    if minutes <= 0 or measure.temperature > config.threshold or config.is_silenced:
+        return False
+    window_start = measure.date - timedelta(minutes=PREDICTION_WINDOW_MINUTES)
+    points = list(
+        Dht11.objects.filter(date__gte=window_start, date__lte=measure.date)
+        .order_by("date")
+        .values_list("date", "temperature")
+    )
+    prediction = predict_crossing(points, config.threshold)
+    if not prediction or prediction["eta_minutes"] is None or prediction["eta_minutes"] > minutes:
+        return False
+    # At least 10 min between two predictions, even when the alert cooldown is 0 (demo mode).
+    if not cooldown_allows(PREDICTION_CACHE_KEY, max(config.cooldown_seconds, 600)):
+        return False
+    send(
+        f"Prevision : seuil de {config.threshold} °C atteint dans ~{prediction['eta_minutes']} min "
+        f"(tendance +{prediction['slope_per_hour']} °C/h, actuellement {measure.temperature} °C)"
+    )
     return True

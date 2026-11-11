@@ -14,12 +14,20 @@ certifi==2026.10.23
     # via requests
 charset-normalizer==3.5.2
     # via requests
+colorama==0.4.6 ; sys_platform == 'win32'
+    # via qrcode
+contourpy==1.4.0
+    # via matplotlib
+cycler==0.12.1
+    # via matplotlib
 django==6.1.3
     # via
     #   cold-chain-server
     #   djangorestframework
 djangorestframework==3.18.3
     # via cold-chain-server
+fonttools==4.68.0
+    # via matplotlib
 frozenlist==1.8.0
     # via
     #   aiohttp
@@ -28,17 +36,35 @@ idna==3.20
     # via
     #   requests
     #   yarl
+kiwisolver==1.5.1
+    # via matplotlib
+matplotlib==3.11.2
+    # via cold-chain-server
 multidict==7.2.1
     # via
     #   aiohttp
     #   yarl
+numpy==2.5.4
+    # via
+    #   contourpy
+    #   matplotlib
+packaging==26.3
+    # via matplotlib
+pillow==13.0.0
+    # via matplotlib
 propcache==0.5.4
     # via
     #   aiohttp
     #   yarl
+pyparsing==3.3.3
+    # via matplotlib
 pytelegrambotapi==4.37.1
     # via cold-chain-server
+python-dateutil==4.0.0
+    # via matplotlib
 python-dotenv==1.2.4
+    # via cold-chain-server
+qrcode==8.2
     # via cold-chain-server
 requests==2.34.2
     # via
@@ -46,8 +72,10 @@ requests==2.34.2
     #   pytelegrambotapi
 sqlparse==0.6.1
     # via django
-tzdata==2026.6 ; sys_platform == 'win32'
-    # via django
+tzdata==2026.6
+    # via
+    #   django
+    #   python-dateutil
 urllib3==2.8.0
     # via requests
 yarl==1.25.1

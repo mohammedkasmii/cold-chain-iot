@@ -1,0 +1,64 @@
+{% load static %}<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Chaîne du froid{% endblock %}</title>
+  <meta name="description" content="{% block description %}Suivi en direct de la température et de l'humidité mesurées par l'ESP8266.{% endblock %}">
+  <meta name="theme-color" content="#eef3f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#08131d" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="{% url 'manifest' %}">
+  <link rel="icon" href="{% static 'DHT/icons/icon.svg' %}" type="image/svg+xml">
+  <!-- iPhone: "Add to Home Screen" opens full screen, like an app (works over plain HTTP). -->
+  <link rel="apple-touch-icon" sizes="180x180" href="{% static 'DHT/icons/icon-180.png' %}">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Chaîne du froid">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@500;600&display=swap">
+  <link rel="stylesheet" href="{% static 'DHT/dashboard.css' %}">
+  <script>
+    // Apply the saved theme before first paint to avoid a flash.
+    try {
+      const theme = localStorage.getItem("coldchain-theme");
+      if (theme) document.documentElement.dataset.theme = theme;
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{% url 'dashboard' %}">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2v20M4.2 6.5l15.6 11M4.2 17.5l15.6-11M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5" />
+      </svg>
+      <span>Chaîne du froid</span>
+    </a>
+    <nav class="nav" aria-label="Navigation principale">
+      <a href="{% url 'dashboard' %}" {% if nav == "dashboard" %}aria-current="page"{% endif %}>Tableau de bord</a>
+      <a href="{% url 'batch-list' %}" {% if nav == "batches" %}aria-current="page"{% endif %}>Lots</a>
+    </nav>
+    {% block topbar_extra %}{% endblock %}
+    <button class="icon-button" id="theme-toggle" type="button" aria-label="Passer en thème sombre">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" /></svg>
+    </button>
+  </header>
+
+  {% block content %}{% endblock %}
+
+  <!-- Status icons: a status colour is always paired with an icon and a label. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="icon-ok" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></symbol>
+    <symbol id="icon-warning" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4L12 4Zm0 6v4.5m0 2.5v.5" /></symbol>
+    <symbol id="icon-alert" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 5v5m0 3v.5" /></symbol>
+    <symbol id="icon-offline" viewBox="0 0 24 24"><path d="M3 9a13 13 0 0 1 18 0M6.5 12.5a8 8 0 0 1 11 0M10 16a3 3 0 0 1 4 0M4 4l16 16" /></symbol>
+    <symbol id="icon-wait" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4.5V12l3 2" /></symbol>
+    <symbol id="icon-trend" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8m0 0h-6m6 0v6" /></symbol>
+    <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14" /></symbol>
+  </svg>
+
+  <script src="{% static 'DHT/theme.js' %}"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

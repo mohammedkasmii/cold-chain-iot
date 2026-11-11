@@ -155,6 +155,7 @@ DEFAULT_FROM_EMAIL = GMAIL_USER or 'coldchain@localhost'
 
 
 # Temperature alerts (DHT/alerts.py). A channel is enabled only when its values are set.
+# Initial values only: once saved, threshold/cooldown are changed from Telegram (/seuil) or the admin.
 ALERT_TEMPERATURE_THRESHOLD = float(os.environ.get('ALERT_TEMPERATURE_THRESHOLD', '25'))
 # Minimum seconds between two alerts; 0 = alert on every reading above the threshold.
 ALERT_COOLDOWN_SECONDS = int(os.environ.get('ALERT_COOLDOWN_SECONDS', '0'))
@@ -170,6 +171,15 @@ TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID', '')
 NTFY_TOPIC = os.environ.get('NTFY_TOPIC', '')
 NTFY_SERVER = os.environ.get('NTFY_SERVER', 'https://ntfy.sh')
 CALLMEBOT_TELEGRAM_USER = os.environ.get('CALLMEBOT_TELEGRAM_USER', '')
+
+# Early warning: alert when the trend predicts the threshold within this many minutes (0 = off).
+ALERT_PREDICTION_MINUTES = int(os.environ.get('ALERT_PREDICTION_MINUTES', '15'))
+
+# Optional device key: when set, POST /post/ requires the header X-Device-Key (see secrets.h).
+DEVICE_API_KEY = os.environ.get('DEVICE_API_KEY', '')
+
+# Base URL encoded in batch QR codes, reachable from a phone (e.g. http://192.168.11.115:8000).
+PUBLIC_BASE_URL = os.environ.get('PUBLIC_BASE_URL', '').rstrip('/')
 
 
 LOGGING = {

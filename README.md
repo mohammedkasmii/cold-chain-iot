@@ -34,7 +34,7 @@ uv run python manage.py test DHT
 | Method | URL | Purpose |
 |---|---|---|
 | POST | `http://<PC_IP>:8000/post/` | Store a measure `{"temperature": 24.5, "humidity": 54.0}` → **201** |
-| GET | `http://<PC_IP>:8000/list/` | All measures, newest first: `{"data": [...]}` |
+| GET | `http://<PC_IP>:8000/list/` | All measures, newest first: `{"data": [...]}` (optional `?limit=N`, max 1000) |
 | — | `http://127.0.0.1:8000/admin/` | Django admin |
 | GET | `http://<PC_IP>:8000/dashboard-data/?period=1h\|24h\|7d` | Dashboard data: latest, stats, downsampled series, alert episodes |
 | GET | `http://<PC_IP>:8000/export.csv?period=…` | Measures of the period as CSV (Excel-friendly) |
@@ -44,6 +44,19 @@ uv run python manage.py test DHT
 Open `http://<PC_IP>:8000/` (PC or phone on the same Wi-Fi). Live status with thermometer, sensor online badge, 1 h / 24 h / 7 j charts with the threshold line, min/avg/max, threshold-exceeded episodes, latest measures, CSV export, light/dark theme.
 
 Installable as an app (PWA): on the PC open `http://localhost:8000/` in Chrome/Edge → *Install*. Browsers only allow installation on `localhost` or HTTPS, so on a phone over the LAN IP use *Add to home screen* (shortcut) or serve it over HTTPS.
+
+## Smart features (v0.2)
+
+| Feature | How to use it |
+|---|---|
+| Prediction | Automatic. Dashboard shows the trend (°C/h) and "Seuil atteint dans ~X min"; an early alert is sent when the threshold is predicted within `ALERT_PREDICTION_MINUTES` (default 15). |
+| Telegram bot | In a second terminal: `uv run python manage.py telegram_bot`. Commands: `/temp`, `/graphe 24h`, `/seuil 28`, `/silence 30m` (`/silence off`), `/lots`. Only the chat in `TELEGRAM_CHAT_ID` is answered. |
+| Batches + QR | Dashboard → **Lots** → *Nouveau lot* (admin form: name, product, min/max °C, start/end). Each batch page shows its verdict, time out of range, excursions and a QR code; *Imprimer l'étiquette* prints a label. Set `PUBLIC_BASE_URL=http://<PC_IP>:8000` so the QR opens on a phone. |
+| Board LED | Built-in NodeMCU LED: off = OK, fast blink = temperature alert, slow blink = Wi-Fi/server problem. |
+| Dew point, MKT | Dashboard readings and period stats; MKT also on batch pages. |
+| Device key (optional) | Set `DEVICE_API_KEY` in `server/.env` and the same `#define DEVICE_API_KEY` in `secrets.h`; `/post/` then rejects requests without `X-Device-Key` (403). |
+
+Threshold and cooldown start from `.env`, then live in the database: change them with `/seuil` or in the admin (*Alert settings*).
 
 ## Alerts (temperature > threshold)
 
