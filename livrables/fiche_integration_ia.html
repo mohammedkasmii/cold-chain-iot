@@ -1,0 +1,32 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Fiche de proposition : IA dans Cold Chain</title>
+<style>
+@page{size:A4;margin:13mm 15mm}body{font:10.2pt/1.36 "Segoe UI",Arial,sans-serif;color:#0e2235;margin:0}
+h1{font-size:17pt;margin:0}h2{font-size:11.5pt;margin:9px 0 3px;color:#1f5fae}p{margin:0 0 4px}ul{margin:2px 0 4px;padding-left:17px}
+.sub{color:#4a6073;border-bottom:1.5px solid #2a78d6;padding-bottom:5px}table{border-collapse:collapse;width:100%;margin:4px 0;font-size:9.4pt}
+th,td{border:1px solid #c5d2dd;padding:3px 7px;text-align:left}th{background:#eef3f7}svg{width:100%;height:auto;margin:3px 0}
+</style></head><body>
+<h1>Prévoir la température à 15 minutes</h1>
+<p class="sub">Fiche de proposition, projet Cold Chain (option A). EHEI, 5e année Génie Informatique, 2026-2027</p>
+<h2>Problème et intérêt</h2>
+<p>L'application signale un incident quand la température est <b>déjà</b> sortie de la plage 2 à 8 °C. Une prévision à 15 minutes donnerait à l'opérateur le temps d'agir avant la rupture de la chaîne du froid : fermer une porte, déplacer les produits, vérifier le compresseur.</p>
+<h2>Données et méthode</h2>
+<table><tr><th>Entrées</th><td>Température et humidité actuelles, températures il y a 5, 10 et 15 minutes. Le tutoriel utilise aussi la température ambiante, la porte, le compresseur et le courant : notre montage DHT11 ne les mesure pas, donc le modèle est réentraîné sans elles.</td></tr>
+<tr><th>Sortie</th><td>Température prévue dans 15 minutes, en °C</td></tr>
+<tr><th>Méthode</th><td>Random Forest (30 arbres, profondeur 12), entraîné sur 30 jours de mesures synthétiques à une mesure par minute, découpage chronologique 80/20</td></tr></table>
+<h2>Intégration</h2>
+<svg viewBox="0 0 760 122" font-family="Segoe UI,Arial" font-size="12" fill="#0e2235"><defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0 8 4 0 8z" fill="#4a6073"/></marker></defs>
+<g fill="#eef3f7" stroke="#2a78d6"><rect x="4" y="34" width="112" height="46" rx="6"/><rect x="150" y="34" width="128" height="46" rx="6"/><rect x="312" y="4" width="136" height="46" rx="6"/><rect x="312" y="70" width="136" height="46" rx="6"/><rect x="482" y="70" width="116" height="46" rx="6"/><rect x="632" y="34" width="124" height="46" rx="6"/></g>
+<g text-anchor="middle"><text x="60" y="54">ESP8266 + DHT11</text><text x="60" y="70" fill="#4a6073">HTTP ou MQTT</text><text x="214" y="54">Service Django</text><text x="214" y="70" fill="#4a6073">base SQLite</text><text x="380" y="24">Règle 2 à 8 °C</text><text x="380" y="40" fill="#4a6073">incident réel</text><text x="380" y="90">Moyenne par minute</text><text x="380" y="106" fill="#4a6073">T, −5, −10, −15 min</text><text x="540" y="90">Modèle</text><text x="540" y="106" fill="#4a6073">T à +15 min</text><text x="694" y="54">Tableau de bord</text><text x="694" y="70" fill="#4a6073">et alertes</text></g>
+<g stroke="#4a6073" fill="none" marker-end="url(#a)"><path d="M116 57H148"/><path d="M278 48 310 30"/><path d="M278 66 310 90"/><path d="M448 93H480"/><path d="M598 90 630 66"/><path d="M448 27 630 48"/></g></svg>
+<ul><li><b>Affichage :</b> température prévue et état « Risque prévu », distinct de l'incident réel.</li>
+<li><b>Alerte préventive :</b> température actuelle normale et prévision hors de 2 à 8 °C. Elle n'ouvre jamais d'incident.</li>
+<li><b>Refus de prédire :</b> moins de 15 minutes de mesures, trou dans l'historique, capteur hors ligne, ou valeurs hors du domaine d'entraînement (3,3 à 11,8 °C). À température ambiante, l'application indique donc « prévision indisponible ».</li></ul>
+<h2>Scénario de test et critères</h2>
+<p>Rejouer, minute par minute, une séquence du jeu de test où la température passe de 7,5 à 9,7 °C, et vérifier que « Risque prévu » apparaît avant l'incident. Vérifier aussi les refus de prédire. Critères : erreur moyenne inférieure à la référence sans IA, puis précision et rappel des alertes.</p>
+<table><tr><th>Mesuré sur les 20 % finaux</th><th>Erreur moyenne</th><th>Dépassements annoncés</th><th>Fausses alertes</th></tr>
+<tr><td>Référence (température inchangée)</td><td>0,76 °C</td><td>0 sur 24</td><td>0</td></tr>
+<tr><td>Modèle du tutoriel, 9 entrées</td><td>0,25 °C</td><td>5 sur 24</td><td>1</td></tr>
+<tr><td><b>Modèle de l'application, 5 entrées</b></td><td><b>0,29 °C</b></td><td><b>3 sur 24</b></td><td><b>7</b></td></tr></table>
+<h2>Limites et suite</h2>
+<p>L'erreur moyenne est bonne, mais le modèle manque la plupart des dépassements : ils sont rares, et une porte qui s'ouvre ne se devine pas. Il n'annonce presque jamais une montée lente et régulière. Les données sont synthétiques et ne contiennent aucune température sous 2 °C. <b>La prévision complète les alertes sur mesures réelles, sans jamais les remplacer.</b> Étapes suivantes : collecter des mesures dans un vrai réfrigérateur, ajouter un capteur de porte, puis réentraîner.</p>
+</body></html>

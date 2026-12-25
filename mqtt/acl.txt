@@ -1,0 +1,11 @@
+# Serveur Django : lit les mesures, envoie les commandes et l'etat thermique.
+user django
+topic read sensors/+/dht11
+topic write devices/+/cmd/led
+topic write devices/+/status
+
+# Carte ESP8266 : publie ses mesures, lit ses propres commandes.
+user esp8266-001
+topic write sensors/esp8266-001/dht11
+topic read devices/esp8266-001/cmd/led
+topic read devices/esp8266-001/status

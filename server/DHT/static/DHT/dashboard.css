@@ -345,6 +345,8 @@ td.over svg { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px
   .brand { margin-right: auto; }
   .nav { order: 3; width: 100%; margin: 0; }
   .sensor { order: 4; width: 100%; }
+  .account { order: 5; width: 100%; justify-content: space-between; }
+  .account .button { width: auto; }
   .hero { grid-template-columns: 72px 1fr; align-items: start; }
   .toolbar h2 { width: 100%; }
   .periods { width: 100%; }
@@ -470,3 +472,69 @@ td.over svg { width: 14px; height: 14px; margin-right: 4px; vertical-align: -2px
   .print-label strong { font-size: 14pt; }
 }
 .readings-compact div:last-child dd { color: var(--ink); }
+
+/* Account, login and incidents ------------------------------------------- */
+
+.account { display: flex; align-items: center; gap: 12px; font-size: 0.875rem; line-height: 1.25; }
+.account-text { display: flex; flex-direction: column; }
+.account-text strong { font-weight: 500; }
+.account-text span { color: var(--muted); }
+.account .button { min-height: 36px; padding: 0 12px; }
+button.button { background: transparent; font: 500 0.9375rem var(--font); cursor: pointer; }
+button.button-primary { background: var(--ink); }
+.banner-ok { border-left-color: var(--good); }
+
+.form { display: grid; gap: 14px; max-width: 420px; }
+.form label { display: grid; gap: 4px; color: var(--ink-2); font-weight: 500; }
+.form input, .form textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--axis);
+  border-radius: 10px;
+  background: var(--glass);
+  color: var(--ink);
+  font: 400 1rem var(--font);
+}
+.form textarea { min-height: 84px; resize: vertical; }
+.form .button { justify-self: start; }
+.form-error { margin: 0; color: var(--critical-ink); font-weight: 500; }
+
+.incident-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  margin-bottom: 20px;
+  padding: 16px clamp(16px, 3vw, 28px);
+  border: 1px solid var(--hair);
+  border-left: 4px solid var(--good);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.incident-card[data-state="open"] { border-left-color: var(--critical); }
+.incident-card > div { margin-right: auto; }
+.incident-card p { margin: 4px 0 0; color: var(--ink-2); }
+.incident-card .incident-offline { color: var(--warning-ink); font-weight: 500; }
+.incident-card .incident-offline[hidden] { display: none; }
+.operators { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.operators li { padding: 4px 12px; border-radius: 999px; background: color-mix(in srgb, var(--critical) 12%, transparent); color: var(--critical-ink); font-weight: 500; font-size: 0.875rem; }
+.operators li[data-ack="true"] { background: color-mix(in srgb, var(--good) 14%, transparent); color: var(--good-ink); }
+
+.badge { padding: 2px 10px; border-radius: 999px; font-size: 0.8125rem; font-weight: 600; white-space: nowrap; }
+.badge-open { background: color-mix(in srgb, var(--critical) 16%, transparent); color: var(--critical-ink); }
+.badge-closed { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good-ink); }
+.incident-table td, .incident-table th { white-space: nowrap; padding-right: 18px; text-align: left !important; }
+.incident-table td.wrap { min-width: 180px; white-space: normal; overflow-wrap: anywhere; }
+.incident-table a, .links a { color: var(--series-temp); }
+.section { margin-top: 32px; }
+.section > h2 { margin-bottom: 12px; }
+.links { display: flex; flex-wrap: wrap; gap: 16px; margin: 16px 0 0; }
+.led-card { border-left-color: var(--axis); }
+.led-card p { max-width: 62ch; }
+.led-form { display: flex; flex-wrap: wrap; gap: 8px; }
+.forecast-card { border-left-color: var(--axis); }
+.forecast-card[data-state="risk"] { border-left-color: var(--warning); }
+.forecast-card .badge { background: color-mix(in srgb, var(--warning) 22%, transparent); color: var(--warning-ink); }
+.forecast-card .badge[hidden] { display: none; }
+.incident-card .forecast-limit { font-size: 0.875rem; max-width: 80ch; }

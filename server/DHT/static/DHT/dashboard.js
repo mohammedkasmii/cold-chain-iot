@@ -7,10 +7,11 @@
   const config = JSON.parse(document.getElementById("config").textContent);
   const REFRESH_MS = { "1h": 10000, "24h": 10000, "7d": 60000 };
   const SPAN_MS = { "1h": 3600e3, "24h": 86400e3, "7d": 7 * 86400e3 };
-  const THERMO = { top: 26, bottom: 258, span: 40, below: 25 }; // scale = threshold-25 … threshold+15
+  const THERMO = { top: 26, bottom: 258, min: -10, span: 40 }; // scale = -10 … 30 °C
 
   const $ = (id) => document.getElementById(id);
   const int = new Intl.NumberFormat("fr-FR");
+  const num2 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const signed1 = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: "exceptZero" });
   const timeFmt = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
   const timeSecFmt = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -66,6 +67,12 @@
     return p && p.eta_minutes != null ? p.eta_minutes : null;
   }
 
+  /** Distance in °C to the nearest limit of the normal range. */
+  function limitGap() {
+    const { min, max } = data.normal_range;
+    return Math.min(data.latest.temperature - min, max - data.latest.temperature);
+  }
+
   function showNote(id, text) {
     const note = $(id);
     note.hidden = !text;
@@ -85,10 +92,10 @@
   function computeState() {
     if (!data || !data.latest) return "empty";
     if (!sensorOnline()) return "offline";
-    const t = data.latest.temperature;
-    if (t > data.threshold) return "alert";
+    // The server decides compliance (DHT/compliance.py); never recompute it here.
+    if (data.latest.compliance !== "normal") return "alert";
     const eta = forecastMinutes();
-    if (t > data.threshold - data.warning_margin || (eta !== null && eta <= data.prediction_minutes)) return "warning";
+    if (limitGap() < data.warning_margin || (eta !== null && eta <= data.prediction_minutes)) return "warning";
     return "ok";
   }
 
@@ -106,24 +113,29 @@
       detail = "Branchez l'ESP8266 : les mesures apparaîtront ici toutes les 10 secondes.";
     } else {
       const t = data.latest.temperature;
-      const seuil = `${num1.format(data.threshold)} °C`;
+      const { min, max } = data.normal_range;
+      const range = `${num1.format(min)} à ${num1.format(max)} °C`;
       if (state === "offline") {
         title = "Capteur hors ligne";
-        detail = `Dernière mesure ${ago(ageSeconds(data.latest.date))}. Vérifiez l'alimentation et le Wi-Fi de l'ESP8266.`;
+        const was = data.latest.compliance === "normal" ? "conforme" : "hors plage";
+        detail = `État actuel inconnu. Dernière mesure ${ago(ageSeconds(data.latest.date))} : ${num1.format(t)} °C (${was}). Vérifiez l'alimentation et le Wi-Fi de l'ESP8266.`;
       } else if (state === "alert") {
         const ongoing = data.episodes.find((e) => e.ongoing);
-        title = ongoing ? `Seuil dépassé depuis ${duration(ageSeconds(ongoing.start))}` : "Seuil dépassé";
-        detail = `${num1.format(t)} °C pour un seuil de ${seuil}.`;
-        if (ongoing && ongoing.peak > t) detail += ` Pic à ${num1.format(ongoing.peak)} °C.`;
+        const what = data.latest.compliance === "low" ? "Température trop basse" : "Température trop haute";
+        title = ongoing ? `${what}, hors plage depuis ${duration(ageSeconds(ongoing.start))}` : what;
+        detail = `${num1.format(t)} °C pour une plage normale de ${range}.`;
+        if (ongoing && ongoing.max > ongoing.min) {
+          detail += ` Depuis le début : ${num1.format(ongoing.min)} à ${num1.format(ongoing.max)} °C.`;
+        }
       } else if (eta !== null && eta <= data.prediction_minutes) {
-        title = `Seuil atteint dans ~${eta} min`;
-        detail = `${num1.format(t)} °C et en hausse : le seuil de ${seuil} sera dépassé si rien ne change.`;
+        title = `Limite atteinte dans ~${eta} min`;
+        detail = `${num1.format(t)} °C et en hausse : la limite de ${num1.format(max)} °C sera dépassée si rien ne change.`;
       } else if (state === "warning") {
-        title = "Proche du seuil";
-        detail = `${num1.format(t)} °C, à ${num1.format(data.threshold - t)} °C du seuil de ${seuil}.`;
+        title = "Conforme, proche d'une limite";
+        detail = `${num1.format(t)} °C, à ${num1.format(limitGap())} °C de la limite. Plage normale : ${range}.`;
       } else {
         title = "Température conforme";
-        detail = `${num1.format(t)} °C, soit ${num1.format(data.threshold - t)} °C sous le seuil de ${seuil}.`;
+        detail = `${num1.format(t)} °C, dans la plage normale de ${range}.`;
       }
     }
     $("status-title").textContent = title;
@@ -132,7 +144,7 @@
     // A forecast beyond the alert window is still useful context, shown as a quiet note.
     const farForecast = state !== "alert" && eta !== null && eta > data.prediction_minutes;
     showNote("status-forecast", farForecast
-      ? `À ce rythme (${signed1.format(data.prediction.slope_per_hour)} °C/h), seuil atteint dans ~${eta} min.`
+      ? `À ce rythme (${signed1.format(data.prediction.slope_per_hour)} °C/h), limite de ${num1.format(data.normal_range.max)} °C atteinte dans ~${eta} min.`
       : "");
     showNote("status-silence", data && data.silenced_until
       ? `Alertes en pause jusqu'à ${formatWhen(data.silenced_until)} (commande /silence sur Telegram).`
@@ -142,30 +154,76 @@
     $("reading-temp").textContent = latest ? num1.format(latest.temperature) : "–";
     $("reading-hum").textContent = latest ? num1.format(latest.humidity) : "–";
     $("reading-dew").textContent = latest && latest.dew_point != null ? num1.format(latest.dew_point) : "–";
-    $("reading-threshold").textContent = data ? num1.format(data.threshold) : "–";
+    $("reading-range").textContent = data ? `${int.format(data.normal_range.min)} à ${int.format(data.normal_range.max)}` : "–";
     const slope = data && data.prediction ? data.prediction.slope_per_hour : null;
     $("reading-trend").textContent = slope !== null && latest ? `${signed1.format(slope)} °C/h` : "";
     renderThermometer();
   }
 
+  /* ---------- AI forecast (DHT/forecast.py): a hint, never an incident ---------- */
+
+  const NO_FORECAST = {
+    history: "il faut au moins 15 minutes de mesures.",
+    gap: "des mesures manquent dans les 15 dernières minutes.",
+    offline: "le capteur est hors ligne.",
+    domain: "les mesures sortent des valeurs connues du modèle (données de réfrigérateur).",
+    model: "le modèle ne répond pas.",
+  };
+
+  function renderForecast() {
+    const f = data.forecast;
+    // The page may be older than the sensor's silence: do not keep showing an old forecast.
+    const reason = f.state === "ok" && !sensorOnline() ? "offline" : f.reason;
+    const risk = f.risk && !reason;
+    $("forecast").dataset.state = reason ? "unavailable" : risk ? "risk" : "ok";
+    $("forecast-badge").hidden = !risk;
+    $("forecast-title").textContent = reason ? "Prévision IA indisponible" : `Prévision IA : ${num2.format(f.temperature)} °C dans ${f.minutes} min`;
+    if (reason) $("forecast-text").textContent = `Pas de prévision : ${NO_FORECAST[reason]}`;
+    else if (risk) $("forecast-text").textContent = `Conforme maintenant, mais ${f.side === "high" ? "au-dessus de" : "en dessous de"} ` +
+      `${int.format(f.side === "high" ? data.normal_range.max : data.normal_range.min)} °C dans ${f.minutes} min` +
+      `${f.borderline ? " (cas limite : l'écart est inférieur à 0,01 °C)" : ""}. Vérifiez la porte et le réfrigérateur.`;
+    else if (data.latest.compliance !== "normal") $("forecast-text").textContent = "La température est déjà hors plage : suivez l'incident.";
+    else $("forecast-text").textContent = "Aucune sortie de plage prévue.";
+  }
+
+  /* ---------- incident stored in the database ---------- */
+
+  function renderIncident() {
+    const incident = data.incident;
+    $("incident").dataset.state = incident ? "open" : "none";
+    $("incident-title").textContent = incident ? `Incident ${incident.id} en cours` : "Pas d'incident";
+    $("incident-text").textContent = incident
+      ? `Depuis ${formatWhen(incident.start)}, de ${num1.format(incident.min)} à ${num1.format(incident.max)} °C, ` +
+        `compteur d'alertes : ${int.format(incident.count)}.`
+      : "Aucun incident ouvert.";
+    // Operators appear as the counter grows: above 0, 3 and 6 (decided by the server).
+    $("incident-operators").replaceChildren(...(incident ? incident.operators : [])
+      .filter((o) => o.solicited || o.ack)
+      .map((o) => {
+        const li = document.createElement("li");
+        li.dataset.ack = o.ack;
+        li.textContent = `${o.label} : ${o.ack ? "acquitté" : "à acquitter"}`;
+        return li;
+      }));
+    $("incident-offline").hidden = !incident || sensorOnline();
+  }
+
   /* ---------- thermometer ---------- */
 
   function thermoY(temperature) {
-    const min = data.threshold - THERMO.below;
-    const ratio = Math.min(1, Math.max(0, (temperature - min) / THERMO.span));
+    const ratio = Math.min(1, Math.max(0, (temperature - THERMO.min) / THERMO.span));
     return THERMO.bottom - ratio * (THERMO.bottom - THERMO.top);
   }
 
-  let scaleBuiltFor = null;
+  let scaleBuilt = false;
 
   function renderThermometer() {
     if (!data) return;
-    if (scaleBuiltFor !== data.threshold) {
-      const min = data.threshold - THERMO.below;
+    if (!scaleBuilt) {
       const ns = "http://www.w3.org/2000/svg";
       const scale = $("thermo-scale");
       scale.replaceChildren();
-      for (let t = Math.ceil(min / 10) * 10; t <= min + THERMO.span; t += 10) {
+      for (let t = THERMO.min; t <= THERMO.min + THERMO.span; t += 10) {
         const y = thermoY(t);
         const line = document.createElementNS(ns, "line");
         line.setAttribute("x1", "23"); line.setAttribute("x2", "29");
@@ -176,12 +234,14 @@
         text.textContent = `${t}°`;
         scale.append(line, text);
       }
-      const ty = thermoY(data.threshold);
-      const marker = $("thermo-threshold");
-      marker.querySelector("line").setAttribute("y1", ty);
-      marker.querySelector("line").setAttribute("y2", ty);
-      marker.querySelector("text").setAttribute("y", ty);
-      scaleBuiltFor = data.threshold;
+      for (const limit of ["min", "max"]) {
+        const ty = thermoY(data.normal_range[limit]);
+        const line = $("thermo-threshold").querySelector(`line[data-limit="${limit}"]`);
+        line.setAttribute("y1", ty);
+        line.setAttribute("y2", ty);
+        $("thermo-threshold").querySelector(`text[data-limit="${limit}"]`).setAttribute("y", ty);
+      }
+      scaleBuilt = true;
     }
     const fill = $("thermo-fill");
     const y = data.latest ? thermoY(data.latest.temperature) : THERMO.bottom + 20;
@@ -226,12 +286,17 @@
     charts.temp.data.datasets[0].data = points(series, "temperature", gapMs);
     charts.hum.data.datasets[0].data = points(series, "humidity", gapMs);
 
-    // Keep the threshold visible on the temperature chart even when readings are far from it.
+    // Keep the normal range visible on the temperature chart even when readings are far from it.
     const temps = series.map((p) => p.temperature);
     const y = charts.temp.options.scales.y;
-    y.suggestedMin = Math.min(data.threshold, ...temps) - 1;
-    y.suggestedMax = Math.max(data.threshold, ...temps) + 1;
-    charts.temp.options.plugins.refLines.lines = [{ value: data.threshold, label: `Seuil ${num1.format(data.threshold)} °C` }];
+    const { min, max } = data.normal_range;
+    y.suggestedMin = Math.min(min, ...temps) - 1;
+    y.suggestedMax = Math.max(max, ...temps) + 1;
+    charts.temp.options.plugins.refLines.band = { min, max };
+    charts.temp.options.plugins.refLines.lines = [
+      { value: max, label: `Max ${num1.format(max)} °C` },
+      { value: min, label: `Min ${num1.format(min)} °C` },
+    ];
 
     const now = nowServer();
     for (const chart of Object.values(charts)) {
@@ -274,7 +339,7 @@
         li.querySelector(".episode-when").append(live);
       }
       li.querySelector(".episode-meta").textContent =
-        `${duration(seconds)}, pic à ${num1.format(e.peak)} °C, ${int.format(e.count)} mesure${e.count > 1 ? "s" : ""}`;
+        `${duration(seconds)}, de ${num1.format(e.min)} à ${num1.format(e.max)} °C, ${int.format(e.count)} mesure${e.count > 1 ? "s" : ""}`;
       list.append(li);
     }
     $("episodes-empty").hidden = data.episodes.length > 0;
@@ -288,10 +353,10 @@
       const when = isToday(m.date) ? timeSecFmt.format(new Date(m.date)) : formatWhen(m.date);
       tr.innerHTML = "<td></td><td></td><td></td>";
       tr.cells[0].textContent = when;
-      if (m.temperature > data.threshold) {
+      if (m.compliance !== "normal") {
         tr.cells[1].className = "over";
         tr.cells[1].innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-alert" /></svg>';
-        tr.cells[1].title = "Au-dessus du seuil";
+        tr.cells[1].title = "Hors de la plage normale";
       }
       tr.cells[1].append(`${num1.format(m.temperature)} °C`);
       tr.cells[2].textContent = `${num1.format(m.humidity)} %`;
@@ -308,6 +373,10 @@
     const id = ++requestId;
     try {
       const response = await fetch(`${config.dataUrl}?period=${period}`, { cache: "no-store" });
+      if (response.status === 403) { // session ended
+        location.assign(`${config.loginUrl}?next=${encodeURIComponent(location.pathname)}`);
+        return;
+      }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const payload = await response.json();
       if (id !== requestId) return; // a newer request (period change) already won
@@ -316,6 +385,8 @@
       serverReachable = true;
       $("banner").hidden = true;
       renderStatus();
+      renderIncident();
+      renderForecast();
       renderSensor();
       renderStats();
       renderCharts();
@@ -370,6 +441,8 @@
   setInterval(() => {
     if (!data) return;
     renderSensor();
+    renderIncident();
+    renderForecast();
     const state = computeState();
     if (state !== $("hero").dataset.state || state === "alert" || state === "offline") renderStatus();
   }, 1000);

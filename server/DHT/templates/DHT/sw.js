@@ -1,8 +1,7 @@
-{% load static %}// Service worker: caches the dashboard shell so it opens instantly and installs as an app.
-// Measurements are always fetched live (never cached).
-const CACHE = "coldchain-v2";
+{% load static %}// Service worker: caches static files only (styles, scripts, icons) and lets the app be installed.
+// Pages and measurements need a login, so they are never cached: nothing stays readable after logout.
+const CACHE = "coldchain-v5";
 const SHELL = [
-  "{% url 'dashboard' %}",
   "{% static 'DHT/dashboard.css' %}",
   "{% static 'DHT/theme.js' %}",
   "{% static 'DHT/charts.js' %}",
@@ -27,8 +26,8 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
-  // Only the fixed shell is ever cached (allowlist): never data, CSV exports or /admin/ pages.
-  if (event.request.method !== "GET" || url.origin !== location.origin || !SHELL.includes(url.pathname)) return;
+  // Only the fixed shell is ever cached (allowlist): never pages, data, CSV exports or /admin/.
+  if (event.request.method !== "GET" || url.origin !== location.origin || !SHELL.includes(url.pathname + url.search)) return;
 
   // Network first so a new version shows up immediately; cache as offline fallback.
   event.respondWith(

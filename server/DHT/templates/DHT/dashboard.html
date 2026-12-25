@@ -32,8 +32,10 @@
           <circle class="thermo-bulb" cx="40" cy="282" r="24" />
         </g>
         <g class="thermo-threshold" id="thermo-threshold">
-          <line x1="22" x2="58" />
-          <text x="62" dy="4">seuil</text>
+          <line data-limit="max" x1="22" x2="58" />
+          <text data-limit="max" x="62" dy="4">max</text>
+          <line data-limit="min" x1="22" x2="58" />
+          <text data-limit="min" x="62" dy="4">min</text>
         </g>
       </svg>
     </figure>
@@ -69,12 +71,46 @@
           <dd><span id="reading-dew">–</span><small>°C</small></dd>
         </div>
         <div>
-          <dt>Seuil d'alerte</dt>
-          <dd><span id="reading-threshold">–</span><small>°C</small></dd>
+          <dt>Plage normale</dt>
+          <dd><span id="reading-range">–</span><small>°C</small></dd>
         </div>
       </dl>
     </div>
   </section>
+
+  <section class="incident-card" id="incident" aria-labelledby="incident-title" data-state="none">
+    <div>
+      <h2 id="incident-title">Incident</h2>
+      <p id="incident-text">Chargement…</p>
+      <p class="incident-offline" id="incident-offline" hidden>Capteur hors ligne : l'incident reste ouvert. Seule une nouvelle mesure conforme peut le clôturer.</p>
+    </div>
+    <ul class="operators" id="incident-operators"></ul>
+    {% if user.operateur %}<a class="button" id="incident-link" href="{% url 'incidents' %}">Voir les incidents</a>{% endif %}
+  </section>
+
+  <section class="incident-card forecast-card" id="forecast" aria-labelledby="forecast-title" data-state="unavailable">
+    <div>
+      <h2 id="forecast-title">Prévision IA</h2>
+      <p id="forecast-text">Chargement…</p>
+      <p class="forecast-limit">Modèle expérimental, entraîné sur des données simulées. Il peut manquer un dépassement ou se tromper&nbsp;: seules les mesures réelles ouvrent un incident.</p>
+    </div>
+    <span class="badge" id="forecast-badge" hidden>Risque prévu</span>
+  </section>
+
+  {% if led_enabled and user.operateur %}
+  <section class="incident-card led-card" aria-labelledby="led-title">
+    <div>
+      <h2 id="led-title">LED de la carte</h2>
+      <p>Automatique : la LED clignote hors de la plage 2 à 8&nbsp;°C. Une commande manuelle la remplace pendant 60 secondes : un bref clignement toutes les 2 secondes signale alors que la LED n'indique plus la conformité.</p>
+    </div>
+    <form class="led-form" method="post" action="{% url 'led-command' %}">
+      {% csrf_token %}
+      <button class="button" name="state" value="ON">Allumer</button>
+      <button class="button" name="state" value="OFF">Éteindre</button>
+      <button class="button" name="state" value="AUTO">Automatique</button>
+    </form>
+  </section>
+  {% endif %}
 
   <section class="history" aria-labelledby="history-title">
     <div class="toolbar">
@@ -119,9 +155,9 @@
 
   <div class="lower">
     <section class="episodes" aria-labelledby="episodes-title">
-      <h2 id="episodes-title">Dépassements du seuil</h2>
+      <h2 id="episodes-title">Sorties de la plage normale</h2>
       <ol id="episodes"></ol>
-      <p class="empty" id="episodes-empty">Aucun dépassement sur cette période.</p>
+      <p class="empty" id="episodes-empty">Aucune sortie de plage sur cette période.</p>
     </section>
 
     <section class="recent" aria-labelledby="recent-title">
@@ -139,7 +175,7 @@
   </div>
 </main>
 
-<script id="config" type="application/json">{"dataUrl": "{% url 'dashboard-data' %}", "exportUrl": "{% url 'export-csv' %}", "swUrl": "{% url 'service-worker' %}"}</script>
+<script id="config" type="application/json">{"dataUrl": "{% url 'dashboard-data' %}", "exportUrl": "{% url 'export-csv' %}", "loginUrl": "{% url 'login' %}", "swUrl": "{% url 'service-worker' %}"}</script>
 {% endblock %}
 
 {% block scripts %}

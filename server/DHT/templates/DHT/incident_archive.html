@@ -1,0 +1,37 @@
+{% extends "DHT/base.html" %}
+{% load incidents %}
+
+{% block title %}Archive des incidents · Chaîne du froid{% endblock %}
+
+{% block content %}
+<main class="page">
+  <a class="back-link" href="{% url 'incidents' %}">Tous les incidents</a>
+  <div class="page-head"><div>
+    <h1>Archive des incidents</h1>
+    <p class="page-lead">Incidents clôturés, du plus récent au plus ancien.</p>
+  </div></div>
+  {% if page.object_list %}
+  <div class="table-scroll">
+    <table class="incident-table">
+      <thead><tr><th scope="col">N°</th><th scope="col">Début</th><th scope="col">Fin</th><th scope="col">Durée</th><th scope="col">Compteur</th><th scope="col">Température max</th><th scope="col">Détails</th></tr></thead>
+      <tbody>
+        {% for i in page %}
+        <tr>
+          <td>{{ i.pk }}</td>
+          <td>{{ i.debut|date:"d/m/Y H:i:s" }}</td>
+          <td>{{ i.fin|date:"d/m/Y H:i:s" }}</td>
+          <td>{{ i.duree|duree }}</td>
+          <td>{{ i.compteur }}</td>
+          <td>{{ i.temperature_max|floatformat:1 }}&nbsp;°C</td>
+          <td><a href="{% url 'incident-detail' i.pk %}">Voir</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "DHT/_pages.html" %}
+  {% else %}
+  <p class="empty">Aucun incident archivé.</p>
+  {% endif %}
+</main>
+{% endblock %}

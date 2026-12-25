@@ -15,7 +15,7 @@ logger = logging.getLogger("DHT.telegram")
 MENU = [
     ("temp", "Mesure actuelle et tendance"),
     ("graphe", "Courbe : /graphe 1h, 24h ou 7d"),
-    ("seuil", "Voir ou changer le seuil : /seuil 28"),
+    ("seuil", "Seuil de notification : /seuil 28"),
     ("silence", "Pause des alertes : /silence 30m, off"),
     ("lots", "État des lots suivis"),
     ("aide", "Liste des commandes"),

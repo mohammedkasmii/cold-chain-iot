@@ -1,0 +1,64 @@
+{% extends "DHT/base.html" %}
+{% load incidents %}
+
+{% block title %}Incidents · Chaîne du froid{% endblock %}
+
+{% block content %}
+<main class="page">
+  <div class="page-head">
+    <div>
+      <h1>Incidents</h1>
+      <p class="page-lead">Un incident s'ouvre à la première mesure hors de la plage 2 à 8&nbsp;°C et se clôture à la première mesure conforme. L'acquittement ne le clôture pas.</p>
+    </div>
+    <a class="button" href="{% url 'incident-archive' %}">Archive des incidents clôturés</a>
+  </div>
+
+  <dl class="readings readings-compact">
+    <div><dt>Ouverts</dt><dd>{{ ouverts }}</dd></div>
+    <div><dt>Clôturés</dt><dd>{{ clotures }}</dd></div>
+  </dl>
+
+  {% if current %}
+  <section class="section" aria-labelledby="current-title">
+    <h2 id="current-title">Incident {{ current.pk }} <span class="badge badge-open">En cours</span></h2>
+    <p class="page-lead">Depuis le {{ current.debut|date:"d/m/Y à H:i:s" }}, de {{ current.temperature_min|floatformat:1 }} à {{ current.temperature_max|floatformat:1 }}&nbsp;°C. Compteur d'alertes : {{ current.compteur }}.</p>
+    {% include "DHT/_operators.html" with incident=current %}
+    {% if form %}<div class="section">{% include "DHT/_ack_form.html" with incident=current %}</div>{% endif %}
+  </section>
+  {% endif %}
+
+  <section class="section" aria-labelledby="list-title">
+    <h2 id="list-title">Tous les incidents</h2>
+    {% if page.object_list %}
+    <div class="table-scroll">
+      <table class="incident-table">
+        <thead><tr>
+          <th scope="col">N°</th><th scope="col">État</th><th scope="col">Début</th><th scope="col">Fin</th><th scope="col">Durée</th>
+          <th scope="col">Min</th><th scope="col">Max</th><th scope="col">Compteur</th>
+          <th scope="col">Technicien</th><th scope="col">Manager</th><th scope="col">Direction</th><th scope="col">Détails</th>
+        </tr></thead>
+        <tbody>
+          {% for i in page %}
+          <tr>
+            <td>{{ i.pk }}</td>
+            <td>{% if i.en_cours %}<span class="badge badge-open">En cours</span>{% else %}<span class="badge badge-closed">Clôturé</span>{% endif %}</td>
+            <td>{{ i.debut|date:"d/m/Y H:i:s" }}</td>
+            <td>{{ i.fin|date:"d/m/Y H:i:s"|default:"–" }}</td>
+            <td>{{ i.duree|duree|default:"Non terminée" }}</td>
+            <td>{{ i.temperature_min|floatformat:1 }}&nbsp;°C</td>
+            <td>{{ i.temperature_max|floatformat:1 }}&nbsp;°C</td>
+            <td>{{ i.compteur }}</td>
+            <td>{{ i.ack1|yesno:"Oui,Non" }}</td><td>{{ i.ack2|yesno:"Oui,Non" }}</td><td>{{ i.ack3|yesno:"Oui,Non" }}</td>
+            <td><a href="{% url 'incident-detail' i.pk %}">Voir<span hidden> l'incident {{ i.pk }}</span></a></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% include "DHT/_pages.html" %}
+    {% else %}
+    <p class="empty">Aucun incident enregistré.</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}
