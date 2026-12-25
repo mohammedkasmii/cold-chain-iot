@@ -17,9 +17,10 @@ from .chart_image import render_chart_png
 from .dashboard import MAX_POINTS
 from .metrics import dew_point, episodes, mean_kinetic_temperature, predict_crossing, time_out_of_range_seconds
 from .models import AlertSettings, Batch, Dht11
+from .testing import NoNotifications
 
 
-class DhtApiTests(APITestCase):
+class DhtApiTests(NoNotifications, APITestCase):
     def test_post_valid_measure_returns_201_and_saves(self):
         response = self.client.post(
             reverse("dht-create"), {"temperature": 24.5, "humidity": 54.0}, format="json"
@@ -285,7 +286,7 @@ class SmartAlertTests(APITestCase):
             self.assertIs(self.post(temperature).data["alert"], alert, temperature)
 
 
-class DeviceKeyAndListTests(APITestCase):
+class DeviceKeyAndListTests(NoNotifications, APITestCase):
     def post(self, **headers):
         return self.client.post(
             reverse("dht-create"), {"temperature": 20, "humidity": 50}, format="json", headers=headers

@@ -279,3 +279,5 @@ LOGGING = {
     'handlers': {'console': {'class': 'logging.StreamHandler', 'formatter': 'redacted'}},
     'loggers': {'DHT': {'handlers': ['console'], 'level': 'INFO'}},
 }
+
+TEST_RUNNER = 'DHT.testing.IsolatedRunner'  # tests can never send a real message
