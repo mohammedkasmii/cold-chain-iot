@@ -275,6 +275,7 @@ PUBLIC_BASE_URL = os.environ.get('PUBLIC_BASE_URL', '').rstrip('/')
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,
-    'handlers': {'console': {'class': 'logging.StreamHandler'}},
+    'formatters': {'redacted': {'()': 'DHT.redaction.RedactingFormatter'}},  # no credentials in the logs
+    'handlers': {'console': {'class': 'logging.StreamHandler', 'formatter': 'redacted'}},
     'loggers': {'DHT': {'handlers': ['console'], 'level': 'INFO'}},
 }

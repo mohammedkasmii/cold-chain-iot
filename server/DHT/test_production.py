@@ -1,11 +1,14 @@
 """Phase 6: production settings, login attempts, backup."""
 
 import os
+import re
 import sqlite3
 import subprocess
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth.models import User
@@ -107,6 +110,53 @@ class BackupTests(SimpleTestCase):
             check = sqlite3.connect(copy)
             self.assertEqual(check.execute("select x from t").fetchall(), [(42,)])
             check.close()
+
+    def backup(self, folder):
+        source = Path(folder) / "db.sqlite3"
+        if not source.exists():
+            db = sqlite3.connect(source)
+            db.execute("create table t (x)")
+            db.commit()
+            db.close()
+        with override_settings(DATABASES={"default": {"NAME": source}}, BACKUP_DIR=Path(folder) / "backups"):
+            call_command("backup_db", stdout=open(os.devnull, "w"))
+        [copy] = (Path(folder) / "backups").glob("db-*.sqlite3")
+        return copy
+
+    def assertPrivate(self, copy):
+        if os.name == "nt":
+            owner = subprocess.run(["whoami", "/user"], capture_output=True, check=True).stdout.decode(errors="replace").split()[-1]
+            for path in (copy.parent, copy):
+                saved = copy.parent.parent / "rights"
+                subprocess.run(["icacls", path, "/save", saved], capture_output=True, check=True)
+                accounts = set(re.findall(r";([^;)]+)\)", saved.read_text("utf-16-le")))
+                self.assertIn(owner, accounts)
+                self.assertLessEqual(accounts, {owner, "OW", "SY", "BA"})  # owner, SYSTEM, administrators
+        else:
+            self.assertEqual([oct(path.stat().st_mode & 0o777) for path in (copy.parent, copy)], ["0o700", "0o600"])
+
+    def test_backup_is_readable_by_its_owner_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertPrivate(self.backup(folder))
+
+    def test_existing_backup_folder_becomes_private(self):
+        with tempfile.TemporaryDirectory() as folder:
+            backups = Path(folder) / "backups"
+            backups.mkdir()
+            if os.name == "nt":
+                subprocess.run(["icacls", folder, "/grant", "*S-1-5-32-545:(OI)(CI)R"], capture_output=True, check=True)
+            else:
+                backups.chmod(0o755)
+            self.assertPrivate(self.backup(folder))
+
+    def test_existing_backup_is_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as folder, patch("DHT.management.commands.backup_db.datetime") as clock:
+            clock.now.return_value = datetime(2026, 12, 25)
+            copy = self.backup(folder)
+            copy.write_bytes(b"first")
+            with self.assertRaises(CommandError):
+                self.backup(folder)
+            self.assertEqual(copy.read_bytes(), b"first")
 
 
 class DemoSequenceTests(NoNotifications, TestCase):

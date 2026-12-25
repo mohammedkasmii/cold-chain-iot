@@ -15,6 +15,8 @@ Run `python manage.py backup_db`, then `python manage.py migrate`.
 
 ### Final acceptance
 
+- **Fixed**: a failed Telegram, ntfy or voice-call alert no longer writes the bot token or topic in the logs. All project logs hide the configured credentials.
+- `backup_db`: the folder and its copies are readable only by their owner and the administrators, on Linux and Windows.
 - Online on PythonAnywhere over HTTPS, checked with simulated measures. README: architecture, online address, known limitations.
 - `DJANGO_DATA_DIR` keeps the database and its journal in a private folder.
 - `firmware/flasher.ps1` builds and installs the HTTP, HTTPS or MQTT board program.
