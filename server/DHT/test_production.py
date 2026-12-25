@@ -144,7 +144,8 @@ class BackupTests(SimpleTestCase):
             backups = Path(folder) / "backups"
             backups.mkdir()
             if os.name == "nt":
-                subprocess.run(["icacls", folder, "/grant", "*S-1-5-32-545:(OI)(CI)R"], capture_output=True, check=True)
+                for path in (folder, backups):  # inherited, then given on the folder itself
+                    subprocess.run(["icacls", path, "/grant", "*S-1-5-32-545:(OI)(CI)R"], capture_output=True, check=True)
             else:
                 backups.chmod(0o755)
             self.assertPrivate(self.backup(folder))

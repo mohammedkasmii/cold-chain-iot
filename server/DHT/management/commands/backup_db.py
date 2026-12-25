@@ -18,10 +18,11 @@ def make_private(folder):
     if os.name != "nt":
         folder.chmod(0o700)
         return
-    # Windows ignores chmod: stop inheriting, then allow this user, SYSTEM and the administrators.
+    # Windows ignores chmod: drop every existing right, then allow this user, SYSTEM and the administrators.
     user = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, check=True).stdout
     accounts = [user.decode(errors="replace").strip().strip('"').split('","')[1], "S-1-5-18", "S-1-5-32-544"]
     grants = [f"*{sid}:(OI)(CI)F" for sid in accounts]
+    subprocess.run(["icacls", folder, "/reset"], capture_output=True, check=True)
     subprocess.run(["icacls", folder, "/inheritance:r", "/grant:r", *grants], capture_output=True, check=True)
 
 
