@@ -8,3 +8,12 @@
 #define SERVER_URL "http://192.168.1.20:8000/post/"
 // Optional: only if DEVICE_API_KEY is set in server/.env (same value on both sides).
 // #define DEVICE_API_KEY "change-me"
+
+// Deployed server: use its https:// address in SERVER_URL and paste the root certificate (public) of
+// its authority here. Without these lines the board only speaks plain HTTP, for the local network.
+// #define USE_HTTPS
+// const char SERVER_ROOT_CA[] = R"EOF(
+// -----BEGIN CERTIFICATE-----
+// ...
+// -----END CERTIFICATE-----
+// )EOF";

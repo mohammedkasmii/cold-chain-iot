@@ -1,0 +1,41 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Réponses aux travaux pratiques : Cold Chain</title>
+<style>
+@page{size:A4;margin:13mm 15mm}body{font:10.2pt/1.36 "Segoe UI",Arial,sans-serif;color:#0e2235;margin:0}
+h1{font-size:17pt;margin:0}h2{font-size:11.5pt;margin:9px 0 3px;color:#1f5fae}p{margin:0 0 4px}ul{margin:2px 0 4px;padding-left:17px}
+.sub{color:#4a6073;border-bottom:1.5px solid #2a78d6;padding-bottom:5px}table{border-collapse:collapse;width:100%;margin:4px 0;font-size:9.4pt}
+th,td{border:1px solid #c5d2dd;padding:3px 7px;text-align:left}th{background:#eef3f7}svg{width:100%;height:auto;margin:3px 0}
+
+figure{margin:5px 0;break-inside:avoid}img{width:100%;border:1px solid #c5d2dd}figcaption{color:#4a6073;font-size:9pt}pre{background:#eef3f7;padding:6px 9px;font-size:8.8pt;white-space:pre-wrap;break-inside:avoid}h2{break-after:avoid}tr{break-inside:avoid}</style></head><body>
+<h1>Réponses aux travaux pratiques</h1>
+<p class="sub">Projet Cold Chain. EHEI, 5e année Génie Informatique, 2026-2027</p>
+<p>Les captures de l'application viennent d'une base de test avec des mesures simulées. Le relevé du Moniteur série vient de la vraie carte.</p>
+<h2>Tutoriel 1 : le rôle de l'API</h2>
+<p>L'API est le point de contact unique entre la carte et l'application. L'ESP8266 ne connaît ni la base de données ni les pages web : il envoie un message JSON à <code>/post/</code>. Le serializer vérifie les valeurs, le modèle enregistre la mesure avec sa date, et l'API répond par un code HTTP. Le même service donne les mesures en JSON à <code>/list/</code>. On peut donc changer la carte ou l'affichage sans toucher au reste.</p>
+<table><tr><th>Fichier</th><th>Rôle</th></tr><tr><td>models.py</td><td>Structure des données : mesure, incident, opérateur</td></tr><tr><td>serializers.py</td><td>Conversion et contrôle entre JSON et modèle</td></tr><tr><td>api.py</td><td>Traitement des requêtes GET et POST</td></tr><tr><td>urls.py</td><td>Lien entre une adresse et son traitement</td></tr></table>
+<p><b>Moniteur série de la vraie carte</b>, 24 décembre 2026 :</p>
+<pre>Temperature = 15.5 C  Humidite = 52.1 %
+JSON envoye : {"temperature":15.5,"humidity":52.1}
+Code HTTP : 201
+Reponse : {"id":1005,"temperature":15.5,"humidity":52.1,"date":"2026-12-24T22:40:53.078694Z","alert":true}</pre>
+<p><b>Mauvaise adresse :</b> un envoi vers <code>/pst/</code> reçoit le code 404. Le serveur répond, mais aucune route ne correspond à cette adresse. La mesure n'est pas enregistrée.</p>
+<figure><img src="tp/json.png" alt="GET /list/ après connexion : température, humidité et date de chaque mesure"><figcaption>GET /list/ après connexion : température, humidité et date de chaque mesure</figcaption></figure>
+<h2>TP final : séquence de températures</h2>
+<table><tr><th>Mesure</th><th>5</th><th>9</th><th>11</th><th>1</th><th>6</th><th>2</th><th>8</th><th>9</th></tr><tr><th>Résultat</th><td>Rien</td><td>Incident 1 ouvert</td><td>Continue</td><td>Continue</td><td>Incident 1 clôturé</td><td>Rien</td><td>Rien</td><td>Incident 2 ouvert</td></tr></table>
+<figure><img src="tp/sequence.png" alt="Après la séquence : un incident ouvert, un incident clôturé"><figcaption>Après la séquence : un incident ouvert, un incident clôturé</figcaption></figure>
+<figure><img src="tp/acks.png" alt="Les trois acquittements, avec trois messages indépendants"><figcaption>Les trois acquittements, avec trois messages indépendants</figcaption></figure>
+<figure><img src="tp/profils.png" alt="Un profil par rôle, dans l’administration. Les jetons Telegram ne sont pas affichés"><figcaption>Un profil par rôle, dans l’administration. Les jetons Telegram ne sont pas affichés</figcaption></figure>
+<figure><img src="tp/dashboard.png" alt="Tableau de bord du technicien"><figcaption>Tableau de bord du technicien</figcaption></figure>
+<h2>TP final : missions réalisées</h2>
+<table><tr><th>Mission</th><th>Réalisation</th><th>Vérification</th></tr>
+<tr><td>1. Présentation</td><td>Tableau des incidents, badges « En cours » et « Clôturé », acquittements Oui ou Non</td><td>Les deux états sont visibles ci-dessus</td></tr>
+<tr><td>2. Rôle</td><td>Nom et rôle affichés. Formulaire masqué après l'acquittement, et second envoi refusé par le serveur</td><td>Second envoi : 403 pour les trois rôles, premier message conservé</td></tr>
+<tr><td>3. Lectures</td><td><code>/list/</code> demande une connexion</td><td>Visiteur anonyme : 403. Utilisateur sans profil : 403 sur les incidents</td></tr>
+<tr><td>4. Indicateur</td><td>Nombre d'incidents ouverts et clôturés en haut de la page</td><td>1 et 1 après la séquence</td></tr></table>
+<p><b>Pourquoi protéger la route du capteur avant le déploiement ?</b> Sur Internet, n'importe qui pourrait envoyer de fausses mesures, créer un incident ou en clôturer un vrai. En production, la carte envoie donc une clé dans l'en-tête <code>X-Device-Key</code>, uniquement en HTTPS.</p>
+<p><b>Bonus :</b> pour plusieurs réfrigérateurs ou plusieurs opérateurs par rôle, une table <code>Acquittement</code> remplace les colonnes ack1 à ack3 : <code>Refrigerateur</code> 1–n <code>Incident</code> 1–n <code>Acquittement</code> n–1 <code>Operateur</code>, avec un seul acquittement par incident et par opérateur. Le modèle actuel n'est pas modifié.</p>
+<h2>TP MQTT</h2>
+<table><tr><th>Composant</th><th>Rôle</th></tr><tr><td>ESP8266</td><td>Publie les mesures, s'abonne aux commandes de la LED</td></tr><tr><td>Mosquitto (broker)</td><td>Reçoit chaque message et le transmet aux abonnés du topic</td></tr><tr><td>Subscriber Django</td><td>Reçoit les mesures, les valide et les enregistre</td></tr><tr><td>Application Django</td><td>Affiche les données et publie les commandes de la LED</td></tr></table>
+<table><tr><th></th><th>HTTP</th><th>CoAP</th><th>MQTT</th></tr><tr><td>Modèle</td><td>Client et serveur</td><td>Client et serveur</td><td>Publication et abonnement, par un broker</td></tr><tr><td>Transport</td><td>TCP</td><td>UDP</td><td>TCP</td></tr><tr><td>Connexion</td><td>Une par envoi dans notre programme</td><td>Aucune</td><td>Permanente</td></tr><tr><td>Commande vers la carte</td><td>La carte doit demander</td><td>Possible si la carte est joignable</td><td>Immédiate</td></tr><tr><td>Taille d'une mesure</td><td>245 octets (mesurés)</td><td>Faible (non mesurée)</td><td>65 octets (calculés)</td></tr><tr><td>Dans le projet</td><td>Utilisé</td><td>Non utilisé</td><td>Utilisé</td></tr></table>
+<h2>GitHub : commit et push</h2>
+<p>Un <b>commit</b> enregistre une version du projet dans le dépôt local, sur l'ordinateur ; un <b>push</b> envoie ces commits vers le dépôt distant, sur GitHub.</p>
+</body></html>

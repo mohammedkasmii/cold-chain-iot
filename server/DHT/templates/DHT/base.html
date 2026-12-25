@@ -36,14 +36,28 @@
       <span>Chaîne du froid</span>
     </a>
     <nav class="nav" aria-label="Navigation principale">
+      {% if user.is_authenticated %}
       <a href="{% url 'dashboard' %}" {% if nav == "dashboard" %}aria-current="page"{% endif %}>Tableau de bord</a>
-      <a href="{% url 'batch-list' %}" {% if nav == "batches" %}aria-current="page"{% endif %}>Lots</a>
+      {% if user.operateur %}<a href="{% url 'incidents' %}" {% if nav == "incidents" %}aria-current="page"{% endif %}>Incidents</a>{% endif %}
+      {% if user.is_staff %}<a href="{% url 'batch-list' %}" {% if nav == "batches" %}aria-current="page"{% endif %}>Lots</a>{% endif %}
+      {% endif %}
     </nav>
     {% block topbar_extra %}{% endblock %}
+    {% if user.is_authenticated %}
+    <div class="account">
+      <span class="account-text">
+        <strong>{{ user.first_name|default:user.username }}</strong>
+        <span>{% if user.operateur %}{{ user.operateur.get_role_display }}{% elif user.is_superuser %}Administrateur{% else %}Sans profil opérateur{% endif %}</span>
+      </span>
+      <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button class="button" type="submit">Déconnexion</button></form>
+    </div>
+    {% endif %}
     <button class="icon-button" id="theme-toggle" type="button" aria-label="Passer en thème sombre">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" /></svg>
     </button>
   </header>
+
+  {% for message in messages %}<p class="banner{% if message.level_tag == 'success' %} banner-ok{% endif %}" role="status">{{ message }}</p>{% endfor %}
 
   {% block content %}{% endblock %}
 

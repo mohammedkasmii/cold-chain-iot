@@ -1,7 +1,10 @@
 """Temperature alerts: Gmail, Telegram message, ntfy push and Telegram voice call.
 
-Two triggers: the threshold is exceeded, or the trend predicts it will be soon.
-/silence (Telegram) pauses both; threshold and cooldown live in AlertSettings.
+One rule at a time (NOTIFICATION_MODE), so an event is never announced twice:
+- incident (default): 2-8 °C incidents, one message at opening, at each escalation and at closure;
+- demo25: the 25 °C demonstration of the alerts TP, when the threshold is exceeded or the trend
+  predicts it soon. Threshold and cooldown live in AlertSettings.
+/silence (Telegram) pauses both. Notifications never change measures or incidents.
 
 Each channel is enabled only when its settings are filled in .env, and each runs
 independently, so a failing channel never prevents the others from sending.
@@ -17,12 +20,25 @@ from django.conf import settings
 from django.core.cache import cache
 from django.core.mail import send_mail
 
+from .compliance import MAX_OK, MIN_OK
+from .escalation import roles_sollicites
 from .metrics import predict_crossing
-from .models import AlertSettings, Dht11
+from .models import AlertSettings, Dht11, Operateur
+from .templatetags.incidents import duree
 
 logger = logging.getLogger(__name__)
 
-HTTP_TIMEOUT = 10  # seconds
+
+
+def timeout():
+    """Seconds per channel. Short when the board is waiting for its answer (ALERTS_ASYNC=False)."""
+    return 10 if settings.ALERTS_ASYNC else 2
+
+
+def telegram_bot(token):
+    return telebot.TeleBot(token, threaded=False)  # only sends: no need for its worker threads
+
+
 COOLDOWN_CACHE_KEY = "dht-alert-cooldown"
 PREDICTION_CACHE_KEY = "dht-prediction-cooldown"
 PREDICTION_WINDOW_MINUTES = 15
@@ -39,8 +55,7 @@ def send_email(message):
 
 
 def send_telegram(message):
-    bot = telebot.TeleBot(settings.TELEGRAM_TOKEN)
-    bot.send_message(settings.TELEGRAM_CHAT_ID, message)
+    telegram_bot(settings.TELEGRAM_TOKEN).send_message(settings.TELEGRAM_CHAT_ID, message, timeout=timeout())
 
 
 def send_ntfy(message):
@@ -48,7 +63,7 @@ def send_ntfy(message):
         f"{settings.NTFY_SERVER}/{settings.NTFY_TOPIC}",
         data=message.encode("utf-8"),
         headers={"Title": "Cold Chain", "Priority": "urgent", "Tags": "thermometer,warning"},
-        timeout=HTTP_TIMEOUT,
+        timeout=timeout(),
     )
     response.raise_for_status()
 
@@ -63,7 +78,7 @@ def send_telegram_call(message):
             "lang": "fr-FR-Standard-A",
             "rpt": 2,
         },
-        timeout=30,
+        timeout=30 if settings.ALERTS_ASYNC else timeout(),
     )
     response.raise_for_status()
 
@@ -82,8 +97,18 @@ def enabled_channels():
     return channels
 
 
-def dispatch(message):
-    for name, sender in enabled_channels():
+def operator_channel(operator):
+    """The operator's own Telegram bot (token and chat id of the TP final)."""
+    def send_personal(message):
+        telegram_bot(operator.token_telegram).send_message(operator.chat_id_telegram, message, timeout=timeout())
+    return f"telegram {operator.role}", send_personal
+
+
+def dispatch(message, operators=()):
+    if not settings.NOTIFICATIONS_ENABLED:
+        logger.info("Notifications disabled, not sent: %s", message)
+        return
+    for name, sender in [*enabled_channels(), *map(operator_channel, operators)]:
         try:
             sender(message)
             logger.info("Alert sent via %s", name)
@@ -98,11 +123,42 @@ def cooldown_allows(key, cooldown):
     return cache.add(key, True, timeout=cooldown)
 
 
-def send(message):
+def send(message, operators=()):
     if settings.ALERTS_ASYNC:
-        threading.Thread(target=dispatch, args=(message,), daemon=True).start()
+        threading.Thread(target=dispatch, args=(message, operators), daemon=True).start()
     else:
-        dispatch(message)
+        dispatch(message, operators)
+
+
+def notifier_mesure(measure):
+    """Notifications for a stored measure, HTTP or MQTT. A failure is logged, never raised: the
+    measure is already in the database, so the board must still receive its answer."""
+    demo = settings.NOTIFICATION_MODE == "demo25"
+    for notify in (notify_if_too_hot, notify_if_rising) if demo else (notify_incident,):
+        try:
+            notify(measure)
+        except Exception:
+            logger.exception("Notification failed for measure %s", measure.pk)
+
+
+def notify_incident(measure):
+    """Announce an opening, an escalation or a closure. Returns True if a message was sent."""
+    incident = measure.evenement
+    if incident is None or AlertSettings.load().is_silenced:
+        return False
+    # The counter may have moved since: it is read from the object of this measure's transaction.
+    roles = roles_sollicites(incident.compteur)
+    operators = list(Operateur.objects.filter(role__in=roles).exclude(token_telegram="").exclude(chat_id_telegram=""))
+    t = f"{measure.temperature:.1f}".replace(".", ",")
+    if not incident.en_cours:
+        text = f"Incident {incident.pk} clôturé : retour à {t} °C. Durée {duree(incident.duree)}."
+    else:
+        role = Operateur.Role(roles[-1]).label
+        what = "ouvert" if incident.compteur == 1 else f"toujours en cours ({incident.compteur} mesures hors plage)"
+        text = (f"Incident {incident.pk} {what} : {t} °C, plage normale {MIN_OK:g} à {MAX_OK:g} °C. "
+                f"Intervention demandée : {role}.")
+    send(text, operators)
+    return True
 
 
 def notify_if_too_hot(measure):
@@ -114,7 +170,7 @@ def notify_if_too_hot(measure):
         return False
     send(
         f"Alerte ! Temperature = {measure.temperature} °C "
-        f"(seuil {config.threshold} °C), humidite = {measure.humidity} %"
+        f"(seuil de notification {config.threshold} °C), humidite = {measure.humidity} %"
     )
     return True
 
@@ -138,7 +194,7 @@ def notify_if_rising(measure):
     if not cooldown_allows(PREDICTION_CACHE_KEY, max(config.cooldown_seconds, 600)):
         return False
     send(
-        f"Prevision : seuil de {config.threshold} °C atteint dans ~{prediction['eta_minutes']} min "
+        f"Prevision : seuil de notification de {config.threshold} °C atteint dans ~{prediction['eta_minutes']} min "
         f"(tendance +{prediction['slope_per_hour']} °C/h, actuellement {measure.temperature} °C)"
     )
     return True

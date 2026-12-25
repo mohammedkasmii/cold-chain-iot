@@ -6,9 +6,11 @@ The polling loop lives in management/commands/telegram_bot.py.
 import re
 from datetime import timedelta
 
+from django.conf import settings
 from django.utils import timezone
 
 from .batches import batch_report
+from .compliance import MAX_OK, MIN_OK, is_compliant
 from .dashboard import PERIODS, latest_prediction
 from .metrics import dew_point
 from .models import AlertSettings, Batch, Dht11
@@ -19,7 +21,7 @@ HELP = (
     "Commandes disponibles :\n"
     "/temp : mesure actuelle et tendance\n"
     "/graphe [1h|24h|7d] : courbe de température et d'humidité\n"
-    "/seuil [valeur] : voir ou changer le seuil d'alerte (ex. /seuil 28)\n"
+    "/seuil [valeur] : voir ou changer le seuil de notification (ex. /seuil 28)\n"
     "/silence [30m|2h|off] : mettre les alertes en pause\n"
     "/lots : état des lots suivis"
 )
@@ -27,6 +29,10 @@ HELP = (
 
 def fmt(value):
     return f"{value:.1f}".replace(".", ",")
+
+
+def normal_range():
+    return f"{fmt(MIN_OK)} à {fmt(MAX_OK)} °C"
 
 
 def local_time(dt):
@@ -47,19 +53,22 @@ def cmd_temp():
     if dew is not None:
         lines.append(f"Point de rosée : {fmt(dew)} °C")
 
-    if latest.temperature > config.threshold:
-        lines.append(f"🔴 Au-dessus du seuil de {fmt(config.threshold)} °C")
+    if age > settings.SENSOR_OFFLINE_AFTER_SECONDS:
+        state = "conforme" if is_compliant(latest.temperature) else "hors plage"
+        lines.append(f"⚪ Capteur hors ligne : état actuel inconnu (dernière mesure {state})")
+    elif is_compliant(latest.temperature):
+        lines.append(f"🟢 Conforme (plage normale : {normal_range()})")
     else:
-        lines.append(f"🟢 Sous le seuil de {fmt(config.threshold)} °C")
+        lines.append(f"🔴 Hors plage (plage normale : {normal_range()})")
 
-    prediction = latest_prediction(latest, config.threshold)
+    prediction = latest_prediction(latest)
     if prediction:
         trend = f"Tendance : {prediction['slope_per_hour']:+.1f} °C/h".replace(".", ",")
         if prediction["eta_minutes"] is not None:
-            trend += f", seuil atteint dans ~{prediction['eta_minutes']} min"
+            trend += f", limite de {fmt(MAX_OK)} °C atteinte dans ~{prediction['eta_minutes']} min"
         lines.append(trend)
 
-    lines.append(f"Mesure de {local_time(latest.date)}" + (" (capteur hors ligne ?)" if age > 60 else ""))
+    lines.append(f"Mesure de {local_time(latest.date)}")
     if config.is_silenced:
         lines.append(f"🔕 Alertes en pause jusqu'à {local_time(config.silenced_until)}")
     return "\n".join(lines)
@@ -68,7 +77,8 @@ def cmd_temp():
 def cmd_seuil(argument):
     config = AlertSettings.load()
     if not argument:
-        return f"Seuil actuel : {fmt(config.threshold)} °C. Pour le changer : /seuil 28"
+        inactive = "" if settings.NOTIFICATION_MODE == "demo25" else " (inactif : NOTIFICATION_MODE n'est pas demo25)"
+        return f"Seuil de notification : {fmt(config.threshold)} °C{inactive}. Pour le changer : /seuil 28"
     try:
         value = float(argument.replace(",", "."))
     except ValueError:
@@ -77,7 +87,10 @@ def cmd_seuil(argument):
         return "Le seuil doit être entre -40 et 80 °C."
     config.threshold = value
     config.save(update_fields=["threshold", "updated"])
-    return f"✅ Nouveau seuil : {fmt(value)} °C. Le tableau de bord et les alertes l'utilisent déjà."
+    return (
+        f"✅ Nouveau seuil de notification : {fmt(value)} °C. "
+        f"La plage normale reste {normal_range()}."
+    )
 
 
 def parse_duration(text):

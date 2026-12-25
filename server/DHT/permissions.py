@@ -13,4 +13,6 @@ class HasDeviceKey(BasePermission):
         expected = settings.DEVICE_API_KEY
         if not expected:
             return True
-        return hmac.compare_digest(request.headers.get("X-Device-Key", ""), expected)
+        received = request.headers.get("X-Device-Key", "")
+        # Compare bytes: compare_digest raises TypeError on non-ASCII text.
+        return hmac.compare_digest(received.encode("utf-8", "replace"), expected.encode("utf-8", "replace"))

@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -22,6 +23,14 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
 
+def env_bool(name, default):
+    """True or False, nothing else: a typo must not silently switch a protection off."""
+    value = os.environ.get(name) or default
+    if value not in ('True', 'False'):
+        raise ImproperlyConfigured(f"{name} doit valoir True ou False")
+    return value == 'True'
+
+
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
@@ -29,10 +38,31 @@ load_dotenv(BASE_DIR / '.env')
 SECRET_KEY = os.environ['DJANGO_SECRET_KEY']
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DJANGO_DEBUG', 'False') == 'True'
+# With DEBUG on, DHT.middleware.LocalOnlyInDebug also refuses any public host name.
+DEBUG = env_bool('DJANGO_DEBUG', 'False')
 
 # '*' is acceptable on the trusted lab LAN only; list real hosts before deploying.
 ALLOWED_HOSTS = os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',')
+
+# Outside development, refuse to start with an unsafe configuration (see DEPLOYMENT.md).
+if not DEBUG:
+    if any('*' in host or host.startswith('.') for host in ALLOWED_HOSTS):
+        raise ImproperlyConfigured("DJANGO_ALLOWED_HOSTS : listez les noms exacts, sans '*' ni '.' au début")
+    if len(os.environ.get('DEVICE_API_KEY', '')) < 16:
+        raise ImproperlyConfigured("DEVICE_API_KEY est obligatoire (16 caractères au moins)")
+    if len(SECRET_KEY) < 50:
+        raise ImproperlyConfigured("DJANGO_SECRET_KEY est trop courte (50 caractères au moins)")
+
+SILENCED_SYSTEM_CHECKS = []
+
+# HTTPS is on by default outside development. The host's proxy must set X-Forwarded-Proto itself.
+if env_bool('DJANGO_HTTPS', str(not DEBUG)):
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 3600  # raise it once HTTPS is proven to work
+    SILENCED_SYSTEM_CHECKS += ['security.W005', 'security.W021']  # HSTS subdomains and preload: not our domain
 
 
 # Application definition
@@ -49,14 +79,19 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    'DHT.middleware.LocalOnlyInDebug',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
+    'DHT.middleware.NoStoreWhenSignedIn',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
+
+if not DEBUG:
+    MIDDLEWARE.insert(2, 'whitenoise.middleware.WhiteNoiseMiddleware')  # serves the static files
 
 ROOT_URLCONF = 'projet.urls'
 
@@ -81,10 +116,17 @@ WSGI_APPLICATION = 'projet.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
+# Another file for demonstrations: the simulated measures never reach the real history.
+# DJANGO_DATA_DIR: a private folder for the database and its journal (default: this one).
+DATA_DIR = BASE_DIR / os.environ.get('DJANGO_DATA_DIR', '')
+DEMO_DATABASE = bool(os.environ.get('DJANGO_DB_PATH'))
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'NAME': BASE_DIR / (os.environ.get('DJANGO_DB_PATH') or DATA_DIR / 'db.sqlite3'),
+        # SQLite locks the whole file. Taking the write lock at BEGIN makes concurrent measures wait
+        # their turn instead of failing or reading an outdated incident (see DHT/services.py).
+        'OPTIONS': {'transaction_mode': 'IMMEDIATE'},
     }
 }
 
@@ -108,6 +150,18 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 
+AUTHENTICATION_BACKENDS = ['DHT.login_limit.LoginLimitBackend']
+LOGIN_URL = 'login'
+LOGIN_REDIRECT_URL = 'dashboard'
+LOGOUT_REDIRECT_URL = 'login'
+
+REST_FRAMEWORK = {
+    # Browser sessions only. Every API view is private unless it says otherwise (POST /post/: device key).
+    'DEFAULT_AUTHENTICATION_CLASSES': ['rest_framework.authentication.SessionAuthentication'],
+    'DEFAULT_PERMISSION_CLASSES': ['rest_framework.permissions.IsAuthenticated'],
+}
+
+
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
@@ -124,6 +178,14 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'  # filled by collectstatic
+# Both give an updated file a new address, otherwise browsers keep the old one from their cache.
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'DHT.static_version.VersionedStaticFilesStorage' if DEBUG
+                    else 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
+}
+BACKUP_DIR = BASE_DIR / 'backups'  # python manage.py backup_db
 
 
 # Email
@@ -154,18 +216,30 @@ else:
 DEFAULT_FROM_EMAIL = GMAIL_USER or 'coldchain@localhost'
 
 
-# Temperature alerts (DHT/alerts.py). A channel is enabled only when its values are set.
+# Notification rule of the alerts TP (DHT/alerts.py). Compliance is 2-8 °C: see DHT/compliance.py.
+# A channel is enabled only when its values are set.
 # Initial values only: once saved, threshold/cooldown are changed from Telegram (/seuil) or the admin.
+# "incident" (2-8 °C incidents) or "demo25" (25 °C exercise of the alerts TP): one rule at a time.
+NOTIFICATION_MODE = os.environ.get('NOTIFICATION_MODE', 'incident')
+if NOTIFICATION_MODE not in ('incident', 'demo25'):
+    raise ImproperlyConfigured("NOTIFICATION_MODE doit valoir incident ou demo25")
 ALERT_TEMPERATURE_THRESHOLD = float(os.environ.get('ALERT_TEMPERATURE_THRESHOLD', '25'))
 # Minimum seconds between two alerts; 0 = alert on every reading above the threshold.
 ALERT_COOLDOWN_SECONDS = int(os.environ.get('ALERT_COOLDOWN_SECONDS', '0'))
-# Dashboard: "close to threshold" band, and when the sensor is shown as offline.
-ALERT_WARNING_MARGIN = float(os.environ.get('ALERT_WARNING_MARGIN', '2'))
+# Dashboard: "close to a 2-8 °C limit" band, and when the sensor is shown as offline.
+ALERT_WARNING_MARGIN = float(os.environ.get('ALERT_WARNING_MARGIN', '1'))
 SENSOR_OFFLINE_AFTER_SECONDS = int(os.environ.get('SENSOR_OFFLINE_AFTER_SECONDS', '30'))
-# Send alerts in a background thread so the ESP8266 gets its 201 immediately.
-ALERTS_ASYNC = True
+# Master switch: False stops every channel, including the operators' own Telegram bots.
+NOTIFICATIONS_ENABLED = env_bool('NOTIFICATIONS_ENABLED', 'True')
+# True: background thread, the ESP8266 gets its 201 immediately. False: sent before answering, for
+# hosts without threads in web apps (PythonAnywhere). Then enable two channels at most: 2 s each,
+# and the board gives up after 5 s.
+ALERTS_ASYNC = env_bool('ALERTS_ASYNC', 'True')
 
 ALERT_EMAIL_RECIPIENTS = [e for e in os.environ.get('ALERT_EMAIL_RECIPIENTS', '').split(',') if e]
+if not ALERT_EMAIL_RECIPIENTS:
+    # No email is ever sent then, so the console backend is fine even outside development.
+    SILENCED_SYSTEM_CHECKS.append('mail.E001')
 TELEGRAM_TOKEN = os.environ.get('TELEGRAM_TOKEN', '')
 TELEGRAM_CHAT_ID = os.environ.get('TELEGRAM_CHAT_ID', '')
 NTFY_TOPIC = os.environ.get('NTFY_TOPIC', '')
@@ -177,6 +251,22 @@ ALERT_PREDICTION_MINUTES = int(os.environ.get('ALERT_PREDICTION_MINUTES', '15'))
 
 # Optional device key: when set, POST /post/ requires the header X-Device-Key (see secrets.h).
 DEVICE_API_KEY = os.environ.get('DEVICE_API_KEY', '')
+
+# MQTT (DHT/mqtt.py). Empty host = MQTT off, and the LED buttons are hidden.
+MQTT_HOST = os.environ.get('MQTT_HOST', '')
+MQTT_PORT = int(os.environ.get('MQTT_PORT', '1883'))
+MQTT_USERNAME = os.environ.get('MQTT_USERNAME', '')
+MQTT_PASSWORD = os.environ.get('MQTT_PASSWORD', '')
+MQTT_TLS = env_bool('MQTT_TLS', 'False')
+if not DEBUG and MQTT_HOST not in ('', 'localhost', '127.0.0.1') and not (MQTT_TLS and MQTT_USERNAME):
+    raise ImproperlyConfigured("MQTT_HOST distant : MQTT_TLS=True et MQTT_USERNAME sont obligatoires")
+MQTT_DEVICE_ID = os.environ.get('MQTT_DEVICE_ID', 'esp8266-001')  # receives the LED commands
+# Devices whose measures are accepted ("test" is the simulated one of the TP).
+MQTT_DEVICES = [d for d in os.environ.get('MQTT_DEVICES', 'esp8266-001,test').split(',') if d]
+# The only channel that stores measures, "http" or "mqtt": comparing both never records twice.
+INGESTION_CHANNEL = os.environ.get('INGESTION_CHANNEL', 'http')
+if INGESTION_CHANNEL not in ('http', 'mqtt'):
+    raise ImproperlyConfigured("INGESTION_CHANNEL doit valoir http ou mqtt")
 
 # Base URL encoded in batch QR codes, reachable from a phone (e.g. http://192.168.11.115:8000).
 PUBLIC_BASE_URL = os.environ.get('PUBLIC_BASE_URL', '').rstrip('/')

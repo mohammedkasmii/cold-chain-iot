@@ -6,8 +6,10 @@ from django.conf import settings
 from django.db.models import Avg, Count, Max, Min
 from django.utils import timezone
 
+from .compliance import MAX_OK, MIN_OK, classify, is_compliant
+from .forecast import forecast
 from .metrics import dew_point, episodes, mean_kinetic_temperature, predict_crossing
-from .models import AlertSettings, Dht11
+from .models import AlertSettings, Dht11, Incident
 
 PERIODS = {"1h": timedelta(hours=1), "24h": timedelta(hours=24), "7d": timedelta(days=7)}
 DEFAULT_PERIOD = "24h"
@@ -45,15 +47,16 @@ def downsample(rows, period):
     ]
 
 
-def alert_episodes(rows, threshold):
-    """Readings above the threshold grouped into episodes (newest first), with their peak."""
-    found = episodes(rows, lambda t: t > threshold, limit=MAX_EPISODES)
+def alert_episodes(rows):
+    """Readings outside 2-8 °C grouped for display (newest first). Not the stored incidents."""
+    found = episodes(rows, lambda t: not is_compliant(t), limit=MAX_EPISODES)
     for episode in found:
         episode["peak"] = episode["max"]
     return found
 
 
-def latest_prediction(latest, threshold):
+def latest_prediction(latest):
+    """Recent trend, and minutes left before the upper cold chain limit."""
     if latest is None:
         return None
     points = list(
@@ -61,13 +64,30 @@ def latest_prediction(latest, threshold):
         .order_by("date")
         .values_list("date", "temperature")
     )
-    return predict_crossing(points, threshold)
+    return predict_crossing(points, MAX_OK)
+
+
+def current_incident():
+    """The open incident stored in the database, without the operators' comments."""
+    incident = Incident.objects.filter(en_cours=True).first()
+    if incident is None:
+        return None
+    return {
+        "id": incident.pk,
+        "start": incident.debut.isoformat(),
+        "min": incident.temperature_min,
+        "max": incident.temperature_max,
+        "count": incident.compteur,
+        "operators": [
+            {"role": o["role"], "label": o["nom"], "solicited": o["sollicite"], "ack": o["ack"]}
+            for o in incident.operateurs()
+        ],
+    }
 
 
 def dashboard_payload(period):
     period = parse_period(period)
     config = AlertSettings.load()
-    threshold = config.threshold
     queryset = measures_since(period)
     rows = list(queryset.order_by("date").values_list("date", "temperature", "humidity"))
 
@@ -92,7 +112,8 @@ def dashboard_payload(period):
     return {
         "period": period,
         "server_time": now.isoformat(),
-        "threshold": threshold,
+        "normal_range": {"min": MIN_OK, "max": MAX_OK},
+        "threshold": config.threshold,  # 25 °C notification rule (alerts TP), not compliance
         "warning_margin": settings.ALERT_WARNING_MARGIN,
         "prediction_minutes": settings.ALERT_PREDICTION_MINUTES,
         "offline_after": settings.SENSOR_OFFLINE_AFTER_SECONDS,
@@ -101,6 +122,7 @@ def dashboard_payload(period):
             {
                 "id": latest.id,
                 "temperature": latest.temperature,
+                "compliance": classify(latest.temperature),
                 "humidity": latest.humidity,
                 "dew_point": dew_point(latest.temperature, latest.humidity),
                 "date": latest.date.isoformat(),
@@ -109,14 +131,16 @@ def dashboard_payload(period):
             if latest
             else None
         ),
-        "prediction": latest_prediction(latest, threshold),
+        "prediction": latest_prediction(latest),
+        "forecast": forecast(),  # AI hint, unrelated to "incident"
+        "incident": current_incident(),
         "sensor_online": age is not None and age <= settings.SENSOR_OFFLINE_AFTER_SECONDS,
         "stats": stats,
         "series": downsample(rows, period),
-        "episodes": alert_episodes(rows, threshold),
+        "episodes": alert_episodes(rows),
         "recent": [
             {"id": m.id, "temperature": m.temperature, "humidity": m.humidity,
-             "date": m.date.isoformat()}
+             "compliance": classify(m.temperature), "date": m.date.isoformat()}
             for m in Dht11.objects.order_by("-date")[:RECENT_MEASURES]
         ],
     }

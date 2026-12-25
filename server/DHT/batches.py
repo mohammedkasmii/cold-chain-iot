@@ -6,6 +6,7 @@ import qrcode
 import qrcode.image.svg
 from django.conf import settings
 
+from .compliance import is_compliant
 from .metrics import episodes, mean_kinetic_temperature, time_out_of_range_seconds
 
 VERDICT_STATES = {"waiting": "empty", "ok": "ok", "ok_ongoing": "ok", "broken": "alert"}
@@ -21,7 +22,8 @@ def batch_report(batch):
     rows = list(batch.measures().values_list("date", "temperature", "humidity"))
 
     def is_out(t):
-        return t < batch.min_temperature or t > batch.max_temperature
+        # Each product has its own range (2-8 °C by default), stated on its page.
+        return not is_compliant(t, batch.min_temperature, batch.max_temperature)
 
     temperatures = [t for _, t, _ in rows]
     excursions = episodes(rows, is_out)

@@ -1,0 +1,30 @@
+{% extends "DHT/base.html" %}
+{% load incidents %}
+
+{% block title %}Incident {{ incident.pk }} · Chaîne du froid{% endblock %}
+
+{% block content %}
+<main class="page">
+  <a class="back-link" href="{% if incident.en_cours %}{% url 'incidents' %}{% else %}{% url 'incident-archive' %}{% endif %}">{% if incident.en_cours %}Tous les incidents{% else %}Archive des incidents{% endif %}</a>
+  <div class="page-head"><div>
+    <h1>Incident {{ incident.pk }}</h1>
+    <p class="page-lead">
+      {% if incident.en_cours %}<span class="badge badge-open">En cours</span> Depuis le {{ incident.debut|date:"d/m/Y à H:i:s" }}.
+      {% else %}<span class="badge badge-closed">Clôturé</span> Du {{ incident.debut|date:"d/m/Y à H:i:s" }} au {{ incident.fin|date:"d/m/Y à H:i:s" }}.{% endif %}
+    </p>
+  </div></div>
+
+  <dl class="readings readings-compact">
+    <div><dt>Durée</dt><dd>{{ incident.duree|duree|default:"Non terminée" }}</dd></div>
+    <div><dt>Min</dt><dd>{{ incident.temperature_min|floatformat:1 }}<small>°C</small></dd></div>
+    <div><dt>Max</dt><dd>{{ incident.temperature_max|floatformat:1 }}<small>°C</small></dd></div>
+    <div><dt>Compteur d'alertes</dt><dd>{{ incident.compteur }}</dd></div>
+  </dl>
+
+  <section class="section" aria-labelledby="operators-title">
+    <h2 id="operators-title">Acquittements</h2>
+    {% include "DHT/_operators.html" %}
+    {% if form %}<div class="section">{% include "DHT/_ack_form.html" %}</div>{% endif %}
+  </section>
+</main>
+{% endblock %}

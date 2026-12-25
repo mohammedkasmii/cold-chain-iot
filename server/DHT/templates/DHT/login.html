@@ -1,0 +1,20 @@
+{% extends "DHT/base.html" %}
+
+{% block title %}Connexion · Chaîne du froid{% endblock %}
+
+{% block content %}
+<main class="page">
+  <div class="page-head"><div>
+    <h1>Connexion</h1>
+    <p class="page-lead">Connectez-vous pour consulter les mesures et les incidents.</p>
+  </div></div>
+  <form class="form" method="post">
+    {% csrf_token %}
+    {% for error in form.non_field_errors %}<p class="form-error" role="alert">{{ error }} Après 10 échecs, attendez 15 minutes.</p>{% endfor %}
+    <label>Nom d'utilisateur {{ form.username }}</label>
+    <label>Mot de passe {{ form.password }}</label>
+    <input type="hidden" name="next" value="{{ next }}">
+    <button class="button button-primary" type="submit">Se connecter</button>
+  </form>
+</main>
+{% endblock %}

@@ -1,0 +1,13 @@
+{% extends "DHT/base.html" %}
+
+{% block title %}Accès refusé · Chaîne du froid{% endblock %}
+
+{% block content %}
+<main class="page">
+  <div class="page-head"><div>
+    <h1>Accès refusé</h1>
+    <p class="page-lead">{{ exception|default:"Vous n'avez pas accès à cette page." }}</p>
+  </div></div>
+  <a class="button" href="{% url 'dashboard' %}">Retour au tableau de bord</a>
+</main>
+{% endblock %}

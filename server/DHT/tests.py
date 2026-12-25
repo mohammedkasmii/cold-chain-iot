@@ -38,6 +38,10 @@ class DhtApiTests(APITestCase):
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    def test_post_boolean_is_not_a_measure(self):
+        response = self.client.post(reverse("dht-create"), {"temperature": True, "humidity": 50}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_client_cannot_set_date(self):
         self.client.post(
             reverse("dht-create"),
@@ -47,6 +51,7 @@ class DhtApiTests(APITestCase):
         self.assertNotEqual(Dht11.objects.get().date.year, 2000)
 
     def test_list_returns_measures_newest_first(self):
+        self.client.force_login(User.objects.create_user("lecteur"))
         Dht11.objects.create(temperature=20, humidity=40)
         Dht11.objects.create(temperature=21, humidity=41)
         response = self.client.get(reverse("dht-list"))
@@ -54,6 +59,7 @@ class DhtApiTests(APITestCase):
         self.assertEqual([m["temperature"] for m in response.data["data"]], [21, 20])
 
     def test_wrong_methods_return_405(self):
+        self.client.force_login(User.objects.create_user("lecteur"))
         self.assertEqual(
             self.client.post(reverse("dht-list"), {}).status_code,
             status.HTTP_405_METHOD_NOT_ALLOWED,
@@ -76,7 +82,7 @@ ALL_CHANNELS = dict(
 )
 
 
-@override_settings(**ALL_CHANNELS)
+@override_settings(**ALL_CHANNELS, NOTIFICATIONS_ENABLED=True, NOTIFICATION_MODE="demo25")
 class AlertTests(APITestCase):
     def setUp(self):
         cache.clear()
@@ -125,6 +131,9 @@ class AlertTests(APITestCase):
 
 @override_settings(ALERT_TEMPERATURE_THRESHOLD=25, SENSOR_OFFLINE_AFTER_SECONDS=30)
 class DashboardTests(APITestCase):
+    def setUp(self):
+        self.client.force_login(User.objects.create_user("lecteur"))
+
     def make(self, temperature, minutes_ago, humidity=50):
         measure = Dht11.objects.create(temperature=temperature, humidity=humidity)
         Dht11.objects.filter(pk=measure.pk).update(date=timezone.now() - timedelta(minutes=minutes_ago))
@@ -173,12 +182,13 @@ class DashboardTests(APITestCase):
         self.assertLessEqual(len(self.get_data("24h")["series"]), MAX_POINTS + 1)
 
     def test_alert_episodes(self):
-        for minutes_ago, temperature in [(50, 20), (40, 26), (35, 28), (30, 22), (10, 27)]:
+        for minutes_ago, temperature in [(50, 5), (40, 9), (35, 11), (30, 6), (10, 1)]:
             self.make(temperature, minutes_ago)
         episodes = self.get_data()["episodes"]
         self.assertEqual(len(episodes), 2)
-        self.assertTrue(episodes[0]["ongoing"])  # newest first, still above threshold
-        self.assertEqual(episodes[1]["peak"], 28)
+        self.assertTrue(episodes[0]["ongoing"])  # newest first, still outside 2-8 °C
+        self.assertEqual(episodes[0]["min"], 1)
+        self.assertEqual(episodes[1]["peak"], 11)
         self.assertEqual(episodes[1]["count"], 2)
         self.assertFalse(episodes[1]["ongoing"])
 
@@ -231,7 +241,7 @@ class MetricsTests(SimpleTestCase):
         self.assertEqual(time_out_of_range_seconds(rows, lambda t: t < 2 or t > 8), 30)
 
 
-@override_settings(ALERTS_ASYNC=False, ALERT_TEMPERATURE_THRESHOLD=25, ALERT_COOLDOWN_SECONDS=0,
+@override_settings(ALERTS_ASYNC=False, NOTIFICATION_MODE="demo25", ALERT_TEMPERATURE_THRESHOLD=25, ALERT_COOLDOWN_SECONDS=0,
                    ALERT_PREDICTION_MINUTES=15)
 class SmartAlertTests(APITestCase):
     def setUp(self):
@@ -267,12 +277,12 @@ class SmartAlertTests(APITestCase):
         config.threshold = 35
         config.save()
         response = self.post(30)
-        self.dispatch.assert_not_called()
-        self.assertFalse(response.data["alert"])
+        self.dispatch.assert_not_called()  # the notification rule follows /seuil...
+        self.assertTrue(response.data["alert"])  # ...but 30 °C is still outside 2-8 °C
 
     def test_post_response_has_alert_flag_for_led(self):
-        self.assertTrue(self.post(30).data["alert"])
-        self.assertFalse(self.post(20).data["alert"])
+        for temperature, alert in [(30, True), (20, True), (8, False), (2, False), (1, True)]:
+            self.assertIs(self.post(temperature).data["alert"], alert, temperature)
 
 
 class DeviceKeyAndListTests(APITestCase):
@@ -290,7 +300,12 @@ class DeviceKeyAndListTests(APITestCase):
         self.assertEqual(self.post(**{"X-Device-Key": "wrong"}).status_code, status.HTTP_403_FORBIDDEN)
         self.assertEqual(self.post(**{"X-Device-Key": "s3cret"}).status_code, status.HTTP_201_CREATED)
 
+    @override_settings(DEVICE_API_KEY="s3cret")
+    def test_non_ascii_key_is_rejected_not_a_server_error(self):
+        self.assertEqual(self.post(**{"X-Device-Key": "clé"}).status_code, status.HTTP_403_FORBIDDEN)
+
     def test_list_limit(self):
+        self.client.force_login(User.objects.create_user("lecteur"))
         for t in range(5):
             Dht11.objects.create(temperature=t, humidity=50)
         self.assertEqual(len(self.client.get(reverse("dht-list")).data["data"]), 5)  # default unchanged
@@ -307,7 +322,7 @@ class TelegramCommandTests(TestCase):
         Dht11.objects.create(temperature=27.5, humidity=40)
         text = telegram_commands.cmd_temp()
         self.assertIn("27,5 °C", text)
-        self.assertIn("Au-dessus du seuil", text)
+        self.assertIn("Hors plage", text)
 
     def test_seuil_changes_threshold(self):
         self.assertIn("28,5", telegram_commands.cmd_seuil("28,5"))

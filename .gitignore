@@ -2,13 +2,16 @@
 __pycache__/
 *.py[cod]
 .venv/
+venv/
+env/
 
 # Django
-server/db.sqlite3
+server/*.sqlite3*
 server/.env
 
 # Firmware secrets
-firmware/**/secrets.h
+firmware/**/secrets*.h
+!firmware/**/secrets.example.h
 
 # Editors / OS
 .idea/
@@ -20,3 +23,16 @@ resources/
 
 # Browser test screenshots
 .playwright-mcp/
+
+# Demo video (large binary)
+demo/
+
+# Generated or private files
+server/staticfiles/
+server/backups/
+mqtt/passwords.txt
+
+# Datasets and any local settings file
+*.csv
+server/.env.*
+!server/.env.example

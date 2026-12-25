@@ -1,0 +1,31 @@
+{
+  "features": [
+    "Temperature",
+    "Humidity",
+    "Temp_5min",
+    "Temp_10min",
+    "Temp_15min"
+  ],
+  "horizon_minutes": 15,
+  "domain": {
+    "temperature": [
+      3.3,
+      11.762
+    ],
+    "humidity": [
+      56.45,
+      84.74
+    ]
+  },
+  "test": {
+    "examples": 8634,
+    "mae": 0.2943,
+    "mae_persistence": 0.7572,
+    "crossings": 24,
+    "announced": 3,
+    "false_alarms": 7
+  },
+  "sklearn": "1.10.0",
+  "dataset_sha256": "da3bf814f920f5da872965b9fe2468552822704c65986d147b49ee3df68098f1",
+  "model_sha256": "4511673eb00b7220ae8a6420855479f4d10777355ae4d545a8aa2b00c14fb71e"
+}

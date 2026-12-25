@@ -14,6 +14,8 @@ certifi==2026.10.23
     # via requests
 charset-normalizer==3.5.2
     # via requests
+cloudpickle==3.1.3
+    # via joblib
 colorama==0.4.6 ; sys_platform == 'win32'
     # via qrcode
 contourpy==1.4.0
@@ -36,6 +38,8 @@ idna==3.20
     # via
     #   requests
     #   yarl
+joblib==1.6.0
+    # via scikit-learn
 kiwisolver==1.5.1
     # via matplotlib
 matplotlib==3.11.2
@@ -44,12 +48,18 @@ multidict==7.2.1
     # via
     #   aiohttp
     #   yarl
+narwhals==2.31.0
+    # via scikit-learn
 numpy==2.5.4
     # via
     #   contourpy
     #   matplotlib
+    #   scikit-learn
+    #   scipy
 packaging==26.3
     # via matplotlib
+paho-mqtt==2.2.0
+    # via cold-chain-server
 pillow==13.0.0
     # via matplotlib
 propcache==0.5.4
@@ -70,13 +80,21 @@ requests==2.34.2
     # via
     #   cold-chain-server
     #   pytelegrambotapi
+scikit-learn==1.10.0
+    # via cold-chain-server
+scipy==1.18.1
+    # via scikit-learn
 sqlparse==0.6.1
     # via django
+threadpoolctl==3.8.0
+    # via scikit-learn
 tzdata==2026.6
     # via
     #   django
     #   python-dateutil
 urllib3==2.8.0
     # via requests
+whitenoise==6.12.0
+    # via cold-chain-server
 yarl==1.25.1
     # via aiohttp

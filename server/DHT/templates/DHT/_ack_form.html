@@ -1,0 +1,6 @@
+<form class="form" method="post" action="{% url 'incident-ack' incident.pk %}">
+  {% csrf_token %}
+  {% for error in form.message.errors %}<p class="form-error" role="alert">{{ error }}</p>{% endfor %}
+  <label>{{ form.message.label }} {{ form.message }}</label>
+  <button class="button button-primary" type="submit">Acquitter en tant que {{ request.profil.get_role_display }}</button>
+</form>

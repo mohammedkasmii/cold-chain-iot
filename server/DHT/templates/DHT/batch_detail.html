@@ -6,7 +6,7 @@
 
 {% block content %}
 <main class="page">
-  <a class="back-link" href="{% url 'batch-list' %}">Tous les lots</a>
+  {% if user.is_staff %}<a class="back-link" href="{% url 'batch-list' %}">Tous les lots</a>{% endif %}
 
   <section class="hero batch-hero" data-state="{{ report.state }}" aria-labelledby="batch-title">
     <div class="status">
@@ -41,9 +41,9 @@
     </figure>
   </section>
 
-  {% if "127.0.0.1" in public_url or "localhost" in public_url %}
+  {% if user.is_staff %}{% if "127.0.0.1" in public_url or "localhost" in public_url %}
     <p class="banner banner-inline">Ce QR code pointe vers <code>{{ public_url }}</code>, qu'un téléphone ne peut pas ouvrir. Ajoutez <code>PUBLIC_BASE_URL=http://IP_DU_PC:8000</code> dans <code>server/.env</code> puis redémarrez le serveur.</p>
-  {% endif %}
+  {% endif %}{% endif %}
 
   <section class="history" aria-labelledby="batch-chart-title">
     <div class="chart-block">

@@ -1,0 +1,16 @@
+<div class="table-scroll">
+  <table class="incident-table">
+    <thead><tr><th scope="col">Opérateur</th><th scope="col">Sollicité</th><th scope="col">Acquitté</th><th scope="col">Le</th><th scope="col">Commentaire</th></tr></thead>
+    <tbody>
+      {% for o in incident.operateurs %}
+      <tr>
+        <td>{{ o.nom }}</td>
+        <td>{{ o.sollicite|yesno:"Oui,Non" }}</td>
+        <td>{{ o.ack|yesno:"Oui,Non" }}</td>
+        <td>{{ o.ack_le|date:"d/m/Y H:i:s"|default:"–" }}</td>
+        <td class="wrap">{{ o.message|default:"–" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
