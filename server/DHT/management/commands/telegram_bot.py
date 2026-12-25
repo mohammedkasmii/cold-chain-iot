@@ -9,6 +9,7 @@ from django.db import close_old_connections
 
 from DHT import telegram_commands as commands
 from DHT.chart_image import render_chart_png
+from DHT.redaction import RedactingFormatter
 
 logger = logging.getLogger("DHT.telegram")
 
@@ -29,6 +30,8 @@ class Command(BaseCommand):
         if not settings.TELEGRAM_TOKEN or not settings.TELEGRAM_CHAT_ID:
             raise CommandError("TELEGRAM_TOKEN and TELEGRAM_CHAT_ID must be set in server/.env")
 
+        for log_handler in telebot.logger.handlers:  # the library writes its own errors, addresses included
+            log_handler.setFormatter(RedactingFormatter())
         bot = telebot.TeleBot(settings.TELEGRAM_TOKEN)
         allowed_chat = str(settings.TELEGRAM_CHAT_ID)
 
@@ -91,6 +94,9 @@ class Command(BaseCommand):
             logger.warning("Ignored message from unauthorized chat %s", message.chat.id)
             bot.reply_to(message, "Accès refusé : ce bot est privé.")
 
-        bot.set_my_commands([telebot.types.BotCommand(name, text) for name, text in MENU])
+        try:
+            bot.set_my_commands([telebot.types.BotCommand(name, text) for name, text in MENU])
+        except Exception as error:  # its message holds the token
+            raise CommandError(f"Telegram injoignable ou jeton refusé ({type(error).__name__}).") from None
         self.stdout.write(self.style.SUCCESS("Bot Telegram démarré. Ctrl+C pour arrêter."))
         bot.infinity_polling(skip_pending=True, timeout=20)

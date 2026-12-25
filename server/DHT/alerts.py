@@ -112,8 +112,10 @@ def dispatch(message, operators=()):
         try:
             sender(message)
             logger.info("Alert sent via %s", name)
-        except Exception:
-            logger.exception("Alert via %s failed", name)
+        except Exception as error:
+            # Never the exception itself: its message holds the address, so the bot token.
+            code = getattr(getattr(error, "response", None), "status_code", None) or getattr(error, "error_code", None)
+            logger.error("Alert via %s failed (%s)", name, f"{type(error).__name__} {code or ''}".strip())
 
 
 def cooldown_allows(key, cooldown):
