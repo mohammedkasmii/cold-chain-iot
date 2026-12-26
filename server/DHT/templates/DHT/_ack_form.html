@@ -1,6 +1,8 @@
 <form class="form" method="post" action="{% url 'incident-ack' incident.pk %}">
   {% csrf_token %}
+  {% for error in form.accuse.errors %}<p class="form-error" role="alert">{{ error }}</p>{% endfor %}
+  <label class="check">{{ form.accuse }} {{ form.accuse.label }}</label>
   {% for error in form.message.errors %}<p class="form-error" role="alert">{{ error }}</p>{% endfor %}
   <label>{{ form.message.label }} {{ form.message }}</label>
-  <button class="button button-primary" type="submit">Acquitter en tant que {{ request.profil.get_role_display }}</button>
+  <button class="button button-primary" type="submit">Valider en tant que {{ request.profil.get_role_display }}</button>
 </form>

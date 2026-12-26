@@ -497,6 +497,8 @@ button.button-primary { background: var(--ink); }
   font: 400 1rem var(--font);
 }
 .form textarea { min-height: 84px; resize: vertical; }
+.form .check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.form .check input { width: 20px; min-height: 20px; margin: 0; }
 .form .button { justify-self: start; }
 .form-error { margin: 0; color: var(--critical-ink); font-weight: 500; }
 

@@ -15,6 +15,7 @@ Run `python manage.py backup_db`, then `python manage.py migrate`.
 
 ### Final acceptance
 
+- **Acknowledgment form**: "Accusé de réception" box and "Valider" button, as in the 22 December TP, step 2.
 - **Fixed**: four tests could send real alerts when `server/.env` had notifications on. The test runner now removes every credential and refuses external connections; an attempt fails the run.
 - **Fixed**: a failed Telegram, ntfy or voice-call alert no longer writes the bot token or topic in the logs. All project logs hide the configured credentials.
 - `backup_db`: the folder and its copies are readable only by their owner and the administrators, on Linux and Windows.

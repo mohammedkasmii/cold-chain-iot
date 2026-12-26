@@ -246,7 +246,8 @@ class AcknowledgmentTests(NoNotifications, TestCase):
 
     def ack(self, as_role, message="Intervention prévue", **extra):
         self.client.force_login(self.operators[as_role].user)
-        return self.client.post(reverse("incident-ack", args=[self.incident.pk]), {"message": message, **extra})
+        data = {"accuse": "on", "message": message, **extra}
+        return self.client.post(reverse("incident-ack", args=[self.incident.pk]), data)
 
     def state(self):
         self.incident.refresh_from_db()
@@ -264,6 +265,23 @@ class AcknowledgmentTests(NoNotifications, TestCase):
         self.assertEqual(self.state(), [(True, "un"), (True, "deux"), (True, "trois")])
         self.assertTrue(self.incident.en_cours)
         self.assertIsNone(self.incident.fin)
+
+    def test_form_has_the_three_elements_of_the_december_tp(self):
+        """22 December TP, step 2: box "Accusé de réception", field "Commentaire", button "Valider"."""
+        self.client.force_login(self.operators["TECH"].user)
+        for url in (reverse("incidents"), reverse("incident-detail", args=[self.incident.pk])):
+            page = self.client.get(url)
+            self.assertContains(page, '<input type="checkbox" name="accuse" required id="id_accuse">', html=True)
+            self.assertContains(page, "Accusé de réception")
+            self.assertContains(page, "Commentaire (optionnel)")
+            self.assertContains(page, "Valider en tant que Technicien")
+
+    def test_box_must_be_ticked(self):
+        self.client.force_login(self.operators["TECH"].user)
+        response = self.client.post(reverse("incident-ack", args=[self.incident.pk]), {"message": "Porte fermée"})
+        self.assertContains(response, "Cochez « Accusé de réception »", status_code=400)
+        self.assertContains(response, "Porte fermée", status_code=400)  # the comment is not lost
+        self.assertEqual(self.state()[0], (False, ""))
 
     def test_role_sent_by_the_browser_is_ignored(self):
         self.ack("TECH", role="CEO", ack3="on", op="3", message3="x")
